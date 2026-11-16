@@ -281,9 +281,32 @@ Deno.serve(async (req: Request) => {
       .eq("id", employeeId)
       .maybeSingle();
     if (employeeError || !employee) return respond({ success: false, error: "لم يتم العثور على الموظف" }, 404);
-    if (String(employee.nationality).trim() !== "سعودي") {
+    // الجنسية السعودية بأي صيغة مخزنة (ملف الموظف يحفظ «المملكة العربية السعودية»)، كما في client/lib/hrStatus.ts
+    const SAUDI_NATIONALITIES = ["سعودي", "سعودية", "السعودية", "المملكة العربية السعودية", "saudi", "saudi arabia", "sa", "ksa"];
+    if (!SAUDI_NATIONALITIES.includes(String(employee.nationality ?? "").trim().toLowerCase())) {
       return respond({ success: false, error: "توليد البريد متاح للموظفين السعوديين فقط" }, 400);
     }
+
+    const { data: employeeCredential } = await adminClient
+      .from("employee_emails")
+      .select("id, auth_user_id")
+      .eq("employee_id", employee.id)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    // بريد قديم ولّدته صفحة الخصومات القديمة بالرقم الوظيفي فقط (بلا ربط بالموظف ولا كلمة مرور):
+    // يُربط بالموظف ويُحدَّث بدل إنشاء عنوان جديد بجانبه
+    const { data: legacyCredential } = employeeCredential
+      ? { data: null }
+      : await adminClient
+        .from("employee_emails")
+        .select("id, auth_user_id")
+        .eq("emp_id", employee.emp_id)
+        .is("employee_id", null)
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+    const existingCredential = employeeCredential ?? legacyCredential;
 
     const firstName = toEnglishFirstName(employee.first_name, employee.name);
     let localPart = firstName;
@@ -292,23 +315,16 @@ Deno.serve(async (req: Request) => {
     while (true) {
       const { data: collision } = await adminClient
         .from("employee_emails")
-        .select("employee_id")
+        .select("id, employee_id")
         .eq("generated_email", generatedEmail)
         .maybeSingle();
-      if (!collision || collision.employee_id === employee.id) break;
+      if (!collision || collision.employee_id === employee.id || (existingCredential?.id && collision.id === existingCredential.id)) break;
       suffix += 1;
       localPart = `${firstName}${suffix}`;
       generatedEmail = `${localPart}@alayaf.com`;
     }
 
     const generatedPassword = strongPassword();
-    const { data: existingCredential } = await adminClient
-      .from("employee_emails")
-      .select("id, auth_user_id")
-      .eq("employee_id", employee.id)
-      .order("created_at", { ascending: false })
-      .limit(1)
-      .maybeSingle();
 
     let authUserId = existingCredential?.auth_user_id ? String(existingCredential.auth_user_id) : "";
     if (!authUserId && employee.email) {

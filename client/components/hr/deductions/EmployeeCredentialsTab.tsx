@@ -9,11 +9,9 @@ import { EMPTY_FILTERS, EmployeeFilters, matchesEmployeeFilters, useDeductionOrg
 /**
  * توليد البريد الداخلي للموظف وكلمة مروره (دالة الخادم manage-employee-credentials):
  * يُحفظ البريد مربوطًا بملف الموظف، وكلمة المرور مشفّرة، ولا تُعرض كلمات المرور المحفوظة إلا لمدير النظام.
- * التوليد للموظفين السعوديين، كما تشترط دالة الخادم.
+ * التوليد للموظفين السعوديين (الجنسية بأي صيغة مخزنة)، كما تشترط دالة الخادم.
  */
 type Credential = { id: string; empId: string; empName: string; email: string; password: string; createdAt: string };
-
-const SAUDI = "سعودي";
 
 // رسالة الخطأ من دالة الخادم: من جسم الرد إن وُجد، ومن الاستجابة نفسها إن كانت Response فقط
 const functionErrorText = async (data: unknown, error: unknown, fallback: string) => {
@@ -68,7 +66,12 @@ export default function EmployeeCredentialsTab({ onGenerated }: { onGenerated: (
 
   useEffect(() => { void loadCredentials(); }, [loadCredentials]);
 
-  const byEmpId = useMemo(() => new Map(credentials.map((credential) => [credential.empId, credential])), [credentials]);
+  // القائمة من الأحدث؛ يُعرض لكل موظف أحدث بريد (بعد إعادة توليد بريد قديم غير مربوط يظهر الجديد)
+  const byEmpId = useMemo(() => {
+    const map = new Map<string, Credential>();
+    credentials.forEach((credential) => { if (!map.has(credential.empId)) map.set(credential.empId, credential); });
+    return map;
+  }, [credentials]);
 
   const rows = useMemo(() => org.employees
     .filter((employee) => employee.active && matchesEmployeeFilters(employee, filters, org.administrations, org.sections))
@@ -87,7 +90,7 @@ export default function EmployeeCredentialsTab({ onGenerated }: { onGenerated: (
   };
 
   const generate = async (employee: DeductionEmployee) => {
-    if (employee.nationality.trim() !== SAUDI) {
+    if (!isSaudiNationality(employee.nationality)) {
       toast.error(t("توليد البريد متاح للموظفين السعوديين فقط"));
       return;
     }
@@ -189,7 +192,7 @@ export default function EmployeeCredentialsTab({ onGenerated }: { onGenerated: (
             <tbody className="divide-y divide-slate-100">
               {rows.map((employee) => {
                 const credential = byEmpId.get(employee.empId);
-                const saudi = employee.nationality.trim() === SAUDI;
+                const saudi = isSaudiNationality(employee.nationality);
                 const shown = credential ? revealed.has(credential.id) : false;
                 return (
                   <tr key={employee.id}>
@@ -223,9 +226,7 @@ export default function EmployeeCredentialsTab({ onGenerated }: { onGenerated: (
                           {generatingId === employee.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Mail className="h-3.5 w-3.5" />}
                           {credential ? t("إعادة التوليد") : t("توليد البريد")}
                         </button>
-                      ) : isSaudiNationality(employee.nationality)
-                        ? <span className="text-xs text-amber-700">{t("الجنسية في الملف ليست «سعودي» تمامًا؛ صحّحها من ملف الموظف ثم ولّد البريد")}</span>
-                        : <span className="text-xs text-slate-400">{t("للسعوديين فقط")}</span>}
+                      ) : <span className="text-xs text-slate-400">{t("للسعوديين فقط")}</span>}
                     </td>
                   </tr>
                 );

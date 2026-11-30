@@ -24,6 +24,8 @@ type EmpLite = {
   id: string;
   empId: string;
   name: string;
+  /** الاسم الكامل بالإنجليزية من ملف الموظف (first_name)؛ للعرض في الواجهة الإنجليزية فقط */
+  nameEn: string;
   jobTitle: string;
   departmentId: string;
   department: string;
@@ -94,6 +96,10 @@ export default function HRPayrollStatement() {
   const navigate = useNavigate();
   const [search, setSearch] = useState("");
   const [employees, setEmployees] = useState<EmpLite[]>([]);
+  // الاسم بلغة الواجهة: في الإنجليزية «الاسم كامل إنجليزي» من ملف الموظف إن وُجد، وإلا الاسم العربي
+  const displayName = (employee: Pick<EmpLite, "name" | "nameEn">) => (locale === "en" ? employee.nameEn || employee.name : employee.name || employee.nameEn);
+  const nameMatches = (employee: Pick<EmpLite, "name" | "nameEn">, keyword: string) =>
+    employee.name.includes(keyword) || employee.nameEn.toLowerCase().includes(keyword.toLowerCase());
   const [organizationBranches, setOrganizationBranches] = useState<{ id: string; name: string }[]>([]);
   const [organizationDepartments, setOrganizationDepartments] = useState<{ id: string; name: string; branchId: string }[]>([]);
   const [organizationSections, setOrganizationSections] = useState<{ id: string; name: string; departmentId: string }[]>([]);
@@ -139,7 +145,7 @@ export default function HRPayrollStatement() {
       setLoading(true);
       try {
         const [employeeResult, departmentResult, sectionResult, branchResult, locationResult, jobResult] = await Promise.all([
-          supabase.from("employees").select("id, emp_id, name, job_title, department_id, section_id, branch_id, attendance_location_id, work_time, work_schedule, employment_type, status, nationality, base_salary").order("name"),
+          supabase.from("employees").select("id, emp_id, name, first_name, job_title, department_id, section_id, branch_id, attendance_location_id, work_time, work_schedule, employment_type, status, nationality, base_salary").order("name"),
           supabase.from("departments").select("id, name, name_en, branch_id").eq("status", "فعال"),
           supabase.from("org_sections").select("id, name, name_en, department_id").eq("status", "فعال"),
           supabase.from("branches").select("id, name, name_en").eq("status", "فعال"),
@@ -171,6 +177,7 @@ export default function HRPayrollStatement() {
             id: String(r.id ?? ""),
             empId: String(r.emp_id ?? r.id ?? ""),
             name: String(r.name ?? ""),
+            nameEn: String(r.first_name ?? "").trim(),
             jobTitle: jobByName.get(String(r.job_title ?? "")) || t("غير مرتبط"),
             departmentId: String(r.department_id ?? ""),
             department: departmentById.get(String(r.department_id ?? "")) || t("غير مرتبط"),
@@ -255,7 +262,7 @@ export default function HRPayrollStatement() {
     return employees.filter((e) => {
       const keyword = search.trim();
 
-      if (keyword && !e.name.includes(keyword) && !e.department.includes(keyword) && !e.branch.includes(keyword)) {
+      if (keyword && !nameMatches(e, keyword) && !e.department.includes(keyword) && !e.branch.includes(keyword)) {
         return false;
       }
 
@@ -376,7 +383,7 @@ export default function HRPayrollStatement() {
   const payrollRows = reportEmployees.map((employee) => {
     const c = calc[employee.id];
     return {
-      empId: employee.empId, name: employee.name, department: employee.section || t("غير متوفر"), branch: employee.branch || t("غير متوفر"),
+      empId: employee.empId, name: displayName(employee), department: employee.section || t("غير متوفر"), branch: employee.branch || t("غير متوفر"),
       workDays: `${formatNumber(c.presentDays)}/${formatNumber(c.workDays)}`, absentDays: formatNumber(c.absentDays),
       // المبالغ أرقامًا: تُنسَّق في الطباعة بمنزلتين وتبقى أرقامًا في Excel، ويُجمع منها سطر «الإجمالي»
       basic: money2(c.basic), allowances: money2(c.allowances), overtime: money2(c.overtime), absenceDeduction: money2(c.absenceDeduction + c.unpaidLeaveDeduction),
@@ -426,7 +433,7 @@ export default function HRPayrollStatement() {
     if (!keyword) return [];
 
     return (approvalOpen ? getApprovalEmployees() : filtered)
-      .filter((e) => !stoppedEmployeeIds.has(e.id) && e.name.includes(keyword))
+      .filter((e) => !stoppedEmployeeIds.has(e.id) && nameMatches(e, keyword))
       .slice(0, 6);
   }, [approvalStopKeyword, approvalOpen, filtered, selectedEmployees, approvalScope, approvalDepartment, approvalSection, approvalBranch, approvalLocation, stoppedEmployeeIds]);
 
@@ -571,15 +578,15 @@ export default function HRPayrollStatement() {
                 <div className="flex min-h-10 flex-wrap items-center gap-2 rounded-md border border-gray-300 bg-white px-2 py-1">
                   {filtered.filter((employee) => stoppedEmployeeIds.has(employee.id)).map((employee) => (
                     <span key={employee.id} className="inline-flex items-center gap-1 rounded bg-gray-100 px-2 py-1 text-xs text-gray-700">
-                      {employee.name}
-                      <button type="button" onClick={() => removeStoppedEmployee(employee.id)} aria-label={`${t("إلغاء إيقاف راتب")} ${employee.name}`}><X className="h-3 w-3" /></button>
+                      {displayName(employee)}
+                      <button type="button" onClick={() => removeStoppedEmployee(employee.id)} aria-label={`${t("إلغاء إيقاف راتب")} ${displayName(employee)}`}><X className="h-3 w-3" /></button>
                     </span>
                   ))}
                   <input value={approvalStopKeyword} onChange={(event) => setApprovalStopKeyword(event.target.value)} placeholder={t("ابدأ بكتابة اسم الموظف")} className="min-w-48 flex-1 border-0 bg-transparent px-1 py-1 text-sm outline-none" />
                 </div>
                 {stopSuggestions.length > 0 && !approvalOpen && (
                   <div className="absolute z-30 mt-1 w-full overflow-hidden rounded-md border border-gray-200 bg-white shadow-lg">
-                    {stopSuggestions.map((employee) => <button key={employee.id} type="button" onClick={() => addStoppedEmployee(employee)} className="block w-full border-b px-4 py-2 text-start text-sm last:border-0 hover:bg-gray-50"><span className="font-medium">{employee.name}</span><span className="ms-2 text-xs text-gray-400">{employee.section}</span></button>)}
+                    {stopSuggestions.map((employee) => <button key={employee.id} type="button" onClick={() => addStoppedEmployee(employee)} className="block w-full border-b px-4 py-2 text-start text-sm last:border-0 hover:bg-gray-50"><span className="font-medium">{displayName(employee)}</span><span className="ms-2 text-xs text-gray-400">{employee.section}</span></button>)}
                   </div>
                 )}
               </div>
@@ -668,11 +675,11 @@ export default function HRPayrollStatement() {
                         </td>
                         <td className="py-3 px-4">
                           <Avatar className="h-8 w-8">
-                            <AvatarFallback className="bg-[#004e89] text-white text-xs">{emp.name.charAt(0)}</AvatarFallback>
+                            <AvatarFallback className="bg-[#004e89] text-white text-xs">{displayName(emp).charAt(0)}</AvatarFallback>
                           </Avatar>
                         </td>
                         <td className="py-3 px-4 font-medium text-gray-900">
-                          {emp.name}
+                          {displayName(emp)}
                           {(() => {
                             const saved = savedByEmpId.get(emp.empId.trim());
                             if (!saved) return null;
@@ -762,7 +769,7 @@ export default function HRPayrollStatement() {
                     return (
                       <tr key={emp.id} className="hover:bg-gray-50">
                         <td className="px-2 py-2">{formatNumber(idx + 1)}</td>
-                        <td className="px-2 py-2 font-medium">{emp.name}</td>
+                        <td className="px-2 py-2 font-medium">{displayName(emp)}</td>
                         <td className="px-2 py-2">{emp.section || t("غير متوفر")}</td>
                         <td className="px-2 py-2">{emp.branch || t("غير متوفر")}</td>
                         <td className="px-2 py-2">{`${formatNumber(c.presentDays)}/${formatNumber(c.workDays)}`}{c.unrecordedDays > 0 && <span className="ms-1 text-[10px] text-gray-400" title={t("أيام عمل بلا تسجيل حضور (لم تُخصم)")}>({formatNumber(c.unrecordedDays)} {t("بلا تسجيل")})</span>}</td>
@@ -858,7 +865,7 @@ export default function HRPayrollStatement() {
           employees={getApprovalEmployees().filter((employee) => calc[employee.id]).map((employee) => ({
             id: employee.id,
             empId: employee.empId,
-            name: employee.name,
+            name: displayName(employee),
             department: employee.section,
             absentDays: calc[employee.id].absentDays,
             net: calc[employee.id].net,

@@ -28,6 +28,8 @@ type Row = {
   id: string;
   empId: string;
   name: string;
+  /** الاسم الكامل بالإنجليزية من ملف الموظف (first_name) للواجهة الإنجليزية */
+  nameEn: string;
   nationality: string;
   coverage: "included" | "excluded" | "unset";
   insuranceType: string;
@@ -42,13 +44,16 @@ type Row = {
 };
 
 const COVERAGE_LABELS: Record<Row["coverage"], string> = { included: "مشمول", excluded: "غير مشمول", unset: "غير محدد" };
+const COVERAGE_ORDER: Row["coverage"][] = ["included", "excluded", "unset"];
 
 export default function HRInsuranceSocial() {
-  const { t, direction, formatNumber, formatDate } = useI18n();
+  const { t, direction, locale, formatNumber, formatDate } = useI18n();
   const [items, setItems] = useState<Row[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
+  // فلتر الشمول بجانب البحث
+  const [coverageFilter, setCoverageFilter] = useState<"" | Row["coverage"]>("");
   const [policyError, setPolicyError] = useState(false);
   const [autoCoverage, setAutoCoverage] = useState(false);
   // مقيمون غير أساسيين (متعاون وغيره) لا تشملهم الصفحة
@@ -88,7 +93,7 @@ export default function HRInsuranceSocial() {
         setPolicyError(Boolean(policyResult.error));
         const rows = await fetchAllRows<Record<string, unknown>>((from, to) => supabase
           .from("employees")
-          .select("id, emp_id, name, nationality, status, employment_type, base_salary, allowances, social_insurance, social_insurance_type, social_insurance_start_date")
+          .select("id, emp_id, name, first_name, nationality, status, employment_type, base_salary, allowances, social_insurance, social_insurance_type, social_insurance_start_date")
           .order("name")
           .order("id")
           .range(from, to));
@@ -108,6 +113,7 @@ export default function HRInsuranceSocial() {
             id: String(row.id),
             empId: String(row.emp_id ?? ""),
             name: String(row.name ?? ""),
+            nameEn: String(row.first_name ?? "").trim(),
             nationality: String(row.nationality ?? ""),
             coverage,
             insuranceType: effective.insuranceType,
@@ -130,10 +136,18 @@ export default function HRInsuranceSocial() {
     void load();
   }, [t, reloadKey]);
 
-  const filtered = useMemo(() => {
+  // الاسم بلغة الواجهة: الإنجليزي من الملف في الواجهة الإنجليزية، وإلا العربي
+  const displayName = (row: Row) => (locale === "en" ? row.nameEn || row.name : row.name || row.nameEn);
+  const searched = useMemo(() => {
     const query = search.trim().toLowerCase();
-    return items.filter((item) => !query || item.name.toLowerCase().includes(query) || item.empId.toLowerCase().includes(query));
+    return items.filter((item) => !query || item.name.toLowerCase().includes(query) || item.nameEn.toLowerCase().includes(query) || item.empId.toLowerCase().includes(query));
   }, [items, search]);
+  const filtered = useMemo(() => searched.filter((item) => !coverageFilter || item.coverage === coverageFilter), [coverageFilter, searched]);
+  const coverageCounts = useMemo(() => {
+    const counts: Record<Row["coverage"], number> = { included: 0, excluded: 0, unset: 0 };
+    searched.forEach((item) => { counts[item.coverage] += 1; });
+    return counts;
+  }, [searched]);
   const totals = useMemo(() => filtered.filter((item) => !item.shares.excluded).reduce((sum, item) => ({
     wage: sum.wage + item.shares.wage,
     employee: sum.employee + item.shares.employee,
@@ -150,7 +164,7 @@ export default function HRInsuranceSocial() {
     return next;
   });
   const bulkTargets: InsuranceBulkTarget[] = selectable.filter((row) => selected.has(row.id)).map((row) => ({
-    id: row.id, empId: row.empId, name: row.name, nationality: row.nationality,
+    id: row.id, empId: row.empId, name: displayName(row), nationality: row.nationality,
     fileInsurance: row.fileInsurance, fileType: row.fileType, fileStart: row.startDate,
   }));
   const ignoredFlags = items.filter((item) => item.flagIgnored).length;
@@ -189,9 +203,26 @@ export default function HRInsuranceSocial() {
 
         <div className="overflow-hidden rounded-lg border bg-white shadow-sm">
           <div className="flex items-center justify-between border-b p-4">
-            <div className="relative w-72">
-              <Search className="absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
-              <Input placeholder={t("بحث بالاسم أو الرقم الوظيفي...")} value={search} onChange={(event) => { setSearch(event.target.value); setSelected(new Set()); }} className="pr-9" />
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative w-72">
+                <Search className="absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
+                <Input placeholder={t("بحث بالاسم أو الرقم الوظيفي...")} value={search} onChange={(event) => { setSearch(event.target.value); setSelected(new Set()); }} className="pr-9" />
+              </div>
+              <div className="relative">
+                <ShieldCheck className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
+                <select
+                  value={coverageFilter}
+                  onChange={(event) => { setCoverageFilter(event.target.value as typeof coverageFilter); setSelected(new Set()); }}
+                  aria-label={t("الشمول")}
+                  title={t("الشمول")}
+                  className={`h-10 rounded-md border bg-white pe-3 ps-9 text-sm ${coverageFilter ? "border-[#004e89] text-[#004e89]" : "border-input text-gray-700"}`}
+                >
+                  <option value="">{t("كل حالات الشمول")} ({formatNumber(searched.length)})</option>
+                  {COVERAGE_ORDER.map((key) => (
+                    <option key={key} value={key}>{t(COVERAGE_LABELS[key])} ({formatNumber(coverageCounts[key])})</option>
+                  ))}
+                </select>
+              </div>
             </div>
             <div className="flex items-center gap-3">
               {canRegister && (
@@ -233,17 +264,17 @@ export default function HRInsuranceSocial() {
                   <tr key={row.id} className="hover:bg-gray-50/50">
                     {canRegister && (
                       <td className="px-3 py-2 text-center">
-                        <input type="checkbox" disabled={!isMainAdmin && isOwn(row)} checked={selected.has(row.id)} onChange={() => toggle(row.id)} aria-label={`${t("تحديد")} ${row.name}`} title={!isMainAdmin && isOwn(row) ? t("لا تعدّل تأميناتك في سجلك؛ يعدّلها مسؤول آخر") : ""} />
+                        <input type="checkbox" disabled={!isMainAdmin && isOwn(row)} checked={selected.has(row.id)} onChange={() => toggle(row.id)} aria-label={`${t("تحديد")} ${displayName(row)}`} title={!isMainAdmin && isOwn(row) ? t("لا تعدّل تأميناتك في سجلك؛ يعدّلها مسؤول آخر") : ""} />
                       </td>
                     )}
                     <td className="px-3 py-2">{row.empId || "—"}</td>
-                    <td className="px-3 py-2 font-medium">{row.name}</td>
-                    <td className="px-3 py-2">{row.nationality || "—"}</td>
+                    <td className="px-3 py-2 font-medium">{displayName(row)}</td>
+                    <td className="px-3 py-2">{row.nationality ? t(row.nationality) : "—"}</td>
                     <td className="px-3 py-2">
                       <span className={`rounded px-2 py-1 text-xs font-semibold ${row.coverage === "included" ? "bg-emerald-50 text-emerald-700" : row.coverage === "excluded" ? "bg-slate-100 text-slate-600" : "bg-amber-50 text-amber-700"}`}>{t(COVERAGE_LABELS[row.coverage])}</span>
                       {row.flagIgnored && <span className="ms-1 text-xs text-amber-700">({t("يُخصم")})</span>}
                     </td>
-                    <td className="px-3 py-2">{row.insuranceType || "—"}{row.insuranceType === GOSI_TYPE_NEW_SYSTEM && <span className="block text-xs text-gray-500">{t("أول تسجيل من 3 يوليو 2024")}</span>}</td>
+                    <td className="px-3 py-2">{row.insuranceType ? t(row.insuranceType) : "—"}{row.insuranceType === GOSI_TYPE_NEW_SYSTEM && <span className="block text-xs text-gray-500">{t("أول تسجيل من 3 يوليو 2024")}</span>}</td>
                     <td className="px-3 py-2">{money(row.shares.wage)}{row.capped && <span className="ms-1 text-xs text-gray-500">({t("الحد الأعلى")})</span>}</td>
                     <td className="px-3 py-2">{money(row.shares.employee)} <span className="text-xs text-gray-500">{percent(row.shares.employeeRate)}</span></td>
                     <td className="px-3 py-2">{money(row.shares.employer)} <span className="text-xs text-gray-500">{percent(row.shares.employerRate)}</span></td>

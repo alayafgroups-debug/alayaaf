@@ -6343,6 +6343,11 @@ Object.assign(translations, {
   "تُذكر البنود في تفاصيل الواقعة": "The items are listed in the incident details",
 });
 
+// HR-29: فلتر الشمول في التأمينات الاجتماعية
+Object.assign(translations, {
+  "كل حالات الشمول": "All coverage statuses",
+});
+
 export function useI18n() {
   const value = useContext(I18nContext);
   if (!value) throw new Error("useI18n must be used inside I18nProvider");

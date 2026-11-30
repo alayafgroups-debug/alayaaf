@@ -91,7 +91,7 @@ const loadVisibility = (): Record<string, boolean> => {
 // ألوان أقسام طرق الصرف في الطباعة كنموذج سمارت (مشتركة مع Excel في statementTheme)؛ مدد والتحويل البنكي لا توقيع فيهما فيُكتب اسم الطريقة في عمود التوقيع
 const escapePrintHtml = (value: unknown) => String(value ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
-const REPORT_EMPLOYEE_COLUMNS = "id, emp_id, name, job_title, work_time, work_schedule, bank_name, bank_branch, bank_account, iban, branch_id, department_id, section_id, attendance_location_id";
+const REPORT_EMPLOYEE_COLUMNS = "id, emp_id, name, first_name, job_title, work_time, work_schedule, bank_name, bank_branch, bank_account, iban, branch_id, department_id, section_id, attendance_location_id";
 // طريقة صرف الراتب (HR-17) إن أُضيف عمودها؛ وإلا يُحمَّل الكشف بدونها ولا يُقسَّم
 const loadReportEmployees = async (ids: string[]) => {
   const withMethod = await supabase.from("employees").select(`${REPORT_EMPLOYEE_COLUMNS}, salary_payment_method`).in("id", ids);
@@ -180,13 +180,19 @@ export default function HRPayrollFullReport() {
         section: config.filters.section === "الكل" ? t("الكل") : localized(sectionNames, config.filters.section),
         location: config.filters.location === "الكل" ? t("الكل") : localized(locationNames, config.filters.location),
       });
+      // اسم الموظف بلغة الواجهة: «الاسم كامل إنجليزي» (first_name) في الإنجليزية إن وُجد، وإلا الاسم العربي
+      const employeeName = (employee: Record<string, unknown>) => {
+        const arabic = String(employee.name ?? "").trim();
+        const english = String(employee.first_name ?? "").trim();
+        return (locale === "en" ? english || arabic : arabic || english) || "-";
+      };
       const prepared = (employeeResult.data ?? []).filter((employee) => result.lines.has(String(employee.id))).map((employee, index) => {
         const line = result.lines.get(String(employee.id))!;
         const netSalary = line.net;
         return {
-          id: String(employee.id), index: index + 1, name: String(employee.name ?? "-"), empId: String(employee.emp_id ?? "-"),
+          id: String(employee.id), index: index + 1, name: employeeName(employee as Record<string, unknown>), empId: String(employee.emp_id ?? "-"),
           paymentMethodKey: paymentMethodOf((employee as Record<string, unknown>).salary_payment_method), paymentMethod: t(paymentMethodOf((employee as Record<string, unknown>).salary_payment_method) || UNSPECIFIED_PAYMENT_METHOD),
-          bankName: String(employee.bank_name ?? t("لا يوجد")), bankBranch: String(employee.bank_branch ?? t("لا يوجد")), accountName: String(employee.name ?? t("لا يوجد")), accountNumber: String(employee.iban ?? employee.bank_account ?? t("لا يوجد")),
+          bankName: String(employee.bank_name ?? t("لا يوجد")), bankBranch: String(employee.bank_branch ?? t("لا يوجد")), accountName: employeeName(employee as Record<string, unknown>), accountNumber: String(employee.iban ?? employee.bank_account ?? t("لا يوجد")),
           jobTitle: employee.job_title ? localized(jobNames, String(employee.job_title)) : "-", workTime: employee.work_schedule || employee.work_time ? t(String(employee.work_schedule || employee.work_time)) : t("كامل"),
           workDays: line.workDays, presentDays: line.presentDays, absenceDays: line.absentDays, unrecordedDays: line.unrecordedDays, notEmployedDays: line.notEmployedDays,
           overtimeHours: `${String(Math.floor(line.overtimeHours)).padStart(2, "0")}:${String(Math.round((line.overtimeHours % 1) * 60)).padStart(2, "0")}:00`,

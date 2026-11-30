@@ -6343,9 +6343,11 @@ Object.assign(translations, {
   "تُذكر البنود في تفاصيل الواقعة": "The items are listed in the incident details",
 });
 
-// HR-29: فلتر الشمول في التأمينات الاجتماعية
+// HR-29: فلتر الشمول في التأمينات الاجتماعية، وإعداد خصم أيام «لا يوجد تسجيل»
 Object.assign(translations, {
   "كل حالات الشمول": "All coverage statuses",
+  "خصم أيام «لا يوجد تسجيل» كغياب": "Deduct “No record” days as absence",
+  "من لا يسجل حضوره اجعله «معفي من الحضور اليومي» في ملفه. والموظف الجديد: سجّل «تاريخ التعيين» في ملفه، فلا يُصرف له ما قبله.": "Set employees who do not record attendance to “Exempt from daily attendance” in their file. For a new employee, enter the “Hire date” in the file so nothing before it is paid.",
 });
 
 export function useI18n() {

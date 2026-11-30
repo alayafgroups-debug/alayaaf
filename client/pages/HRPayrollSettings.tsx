@@ -241,10 +241,11 @@ export default function HRPayrollSettings() {
             <div className="pt-6 border-t border-gray-100">
               <h3 className="text-[#004e89] font-bold text-base mb-6 border-s-4 border-[#004e89] ps-3">{t("إعدادات طريقة احتساب الراتب")}</h3>
               <div className="space-y-3">
-                <label className="text-sm font-medium text-gray-700 flex items-center gap-1">{t("تفعيل نظام الراتب المكتسب حسب الحضور")} <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">{t("مطبّق")}</span></label>
+                <label className="text-sm font-medium text-gray-700 flex items-center gap-1">{t("خصم أيام «لا يوجد تسجيل» كغياب")} <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">{t("مطبّق")}</span></label>
+                <p className="text-xs text-gray-500">{t("تفعيل نظام الراتب المكتسب حسب الحضور")}</p>
                 <YesNo name="earned_salary" value={s.earnedSalaryApplied} onChange={(v) => set("earnedSalaryApplied", v)} />
                 <p className="text-xs text-gray-500 mt-2">{t("لا: يُخصم الغياب المسجَّل في الحضور فقط (حالة «غائب»). نعم: كل يوم عمل ماضٍ ليس فيه تسجيل حضور ولا إجازة معتمدة ولا عطلة يُحتسب غيابًا ويُخصم، إلا للموظف المعفى من الحضور.")}</p>
-                {s.earnedSalaryApplied && <p className="mt-1 rounded border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">{t("تنبيه: فعّله فقط إذا كان كل الموظفين يسجلون حضورهم يوميًا؛ وإلا خُصمت أيام موظفين لا يستخدمون البصمة.")}</p>}
+                {s.earnedSalaryApplied && <p className="mt-1 rounded border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">{t("تنبيه: فعّله فقط إذا كان كل الموظفين يسجلون حضورهم يوميًا؛ وإلا خُصمت أيام موظفين لا يستخدمون البصمة.")} {t("من لا يسجل حضوره اجعله «معفي من الحضور اليومي» في ملفه. والموظف الجديد: سجّل «تاريخ التعيين» في ملفه، فلا يُصرف له ما قبله.")}</p>}
               </div>
               <div className="space-y-3 mt-6">
                 <label className="text-sm font-medium text-gray-700 flex items-center gap-1">{t("التسجيل الشامل في التأمينات الاجتماعية")} <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">{t("مطبّق")}</span></label>

@@ -370,12 +370,17 @@ export default function HRPayrollStatement() {
 
   const moneyText = (value: number) => formatNumber(value, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const money2 = (value: number) => Math.round((Number(value) || 0) * 100) / 100;
+  // أنواع امتيازات الموظف بمبالغها (تُحفظ «النوع المبلغ»): النوع بلغة الواجهة والمبلغ كما هو
+  const privilegeTitle = (labels: string[]) => labels
+    .map((label) => { const match = /^(.*) ([0-9]+\.[0-9]{2})$/.exec(label); return match ? `${t(match[1])} ${match[2]}` : label; })
+    .join(direction === "rtl" ? "، " : ", ");
+  const reportHasPrivileges = selectedEmployees.some((employee) => (calc[employee.id]?.privileges ?? 0) > 0);
   const payrollColumns: ReportColumn[] = [
     { key: "empId", label: t("رقم الموظف"), width: 13 }, { key: "name", label: t("الموظف"), width: 24 },
     { key: "department", label: t("القسم"), width: 18 }, { key: "branch", label: t("الفرع"), width: 16 },
     { key: "workDays", label: t("أيام الحضور/العمل"), width: 14 }, { key: "absentDays", label: t("أيام الغياب"), width: 11 },
     { key: "basic", label: t("الراتب الأساسي"), width: 15, money: true }, { key: "allowances", label: t("البدلات"), width: 13, money: true },
-    { key: "overtime", label: t("الإضافي"), width: 12, money: true }, { key: "absenceDeduction", label: t("خصم الغياب والإجازات غير المدفوعة"), width: 16, money: true },
+    { key: "overtime", label: t("الإضافي"), width: 12, money: true }, ...(reportHasPrivileges ? [{ key: "privileges", label: t("الامتيازات"), width: 12, money: true }] : []), { key: "absenceDeduction", label: t("خصم الغياب والإجازات غير المدفوعة"), width: 16, money: true },
     { key: "socialInsurance", label: t("التأمينات الاجتماعية (حصة الموظف)"), width: 18, money: true }, { key: "otherDeductions", label: t("جزاءات وسلف وأخرى"), width: 16, money: true },
     { key: "deductions", label: t("إجمالي الاستقطاعات"), width: 17, money: true }, { key: "net", label: t("صافي الراتب"), width: 15, money: true },
   ];
@@ -386,7 +391,7 @@ export default function HRPayrollStatement() {
       empId: employee.empId, name: displayName(employee), department: employee.section || t("غير متوفر"), branch: employee.branch || t("غير متوفر"),
       workDays: `${formatNumber(c.presentDays)}/${formatNumber(c.workDays)}`, absentDays: formatNumber(c.absentDays),
       // المبالغ أرقامًا: تُنسَّق في الطباعة بمنزلتين وتبقى أرقامًا في Excel، ويُجمع منها سطر «الإجمالي»
-      basic: money2(c.basic), allowances: money2(c.allowances), overtime: money2(c.overtime), absenceDeduction: money2(c.absenceDeduction + c.unpaidLeaveDeduction),
+      basic: money2(c.basic), allowances: money2(c.allowances), overtime: money2(c.overtime), privileges: money2(c.privileges), absenceDeduction: money2(c.absenceDeduction + c.unpaidLeaveDeduction),
       socialInsurance: money2(c.socialInsurance), otherDeductions: money2(c.penalties + c.loans + c.fixedDeductions + c.allowanceDeductions),
       deductions: money2(c.totalDeductions), net: money2(c.net),
     };
@@ -726,7 +731,7 @@ export default function HRPayrollStatement() {
               </div>
               {computation && (
                 <p className="text-xs text-gray-500">
-                  {computation.policy.absenceBasis === "basic" ? t("قيمة يوم الغياب = الراتب الأساسي") : t("قيمة يوم الغياب = الراتب الأساسي + البدلات")}
+                  {computation.policy.absenceBasis === "basic" ? t("قيمة يوم الغياب = الراتب الأساسي") : computation.policy.absenceBasis === "basic_allowances_privileges" ? t("قيمة يوم الغياب = الراتب الأساسي + البدلات + الامتيازات") : t("قيمة يوم الغياب = الراتب الأساسي + البدلات")}
                   {" ÷ "}{computation.policy.dayDivisor === "actual" ? t("أيام الشهر الفعلية") : "30"}
                   {" — "}{computation.policy.countUnrecordedAsAbsent ? t("أيام العمل بلا تسجيل حضور تُحتسب غيابًا (الراتب المكتسب حسب الحضور)") : t("يُخصم الغياب المسجّل في الحضور فقط")}
                   {" — "}{t("تُغيَّر من إعدادات حساب الراتب")}
@@ -754,6 +759,7 @@ export default function HRPayrollStatement() {
                     <th className="px-2 py-2">{t("الراتب الأساسي")}</th>
                     <th className="px-2 py-2">{t("البدلات")}</th>
                     <th className="px-2 py-2">{t("إضافي")}</th>
+                    {reportHasPrivileges && <th className="px-2 py-2">{t("الامتيازات")}</th>}
                     <th className="px-2 py-2">{t("خصم الغياب والإجازات غير المدفوعة")}</th>
                     <th className="px-2 py-2">{t("التأمينات الاجتماعية (حصة الموظف)")}</th>
                     <th className="px-2 py-2">{t("جزاءات وسلف وأخرى")}</th>
@@ -763,7 +769,7 @@ export default function HRPayrollStatement() {
                 </thead>
                 <tbody className="divide-y divide-gray-100">
                   {reportEmployees.length === 0 ? (
-                    <tr><td colSpan={14} className="py-8 text-center text-gray-400">{t("لا توجد نتائج؛ ارجع واختر الموظفين ثم اضغط اختيار الموظفين (تفصيلي)")}</td></tr>
+                    <tr><td colSpan={reportHasPrivileges ? 15 : 14} className="py-8 text-center text-gray-400">{t("لا توجد نتائج؛ ارجع واختر الموظفين ثم اضغط اختيار الموظفين (تفصيلي)")}</td></tr>
                   ) : reportEmployees.map((emp, idx) => {
                     const c = calc[emp.id];
                     return (
@@ -777,6 +783,7 @@ export default function HRPayrollStatement() {
                         <td className="px-2 py-2" title={c.notEmployedDays ? `${t("معيَّن خلال الشهر")}: ${t("أيام قبل التعيين")} ${formatNumber(c.notEmployedDays)} — ${t("الأساسي الكامل")} ${moneyText(c.fullBasic)}` : undefined}>{moneyText(c.basic)}{c.notEmployedDays > 0 && <span className="ms-1 text-[10px] text-amber-600">*</span>}</td>
                         <td className="px-2 py-2" title={c.notEmployedDays ? `${t("البدلات الكاملة")} ${moneyText(c.fullAllowances)}` : undefined}>{moneyText(c.allowances)}</td>
                         <td className="px-2 py-2">{moneyText(c.overtime)}</td>
+                        {reportHasPrivileges && <td className="px-2 py-2" title={c.privilegeLabels.length ? privilegeTitle(c.privilegeLabels) : undefined}>{moneyText(c.privileges)}</td>}
                         <td className="px-2 py-2 text-red-600" title={[c.unpaidLeaveDays ? `${t("أيام إجازة مخصومة")}: ${formatNumber(c.unpaidLeaveDays)}` : "", c.fullPeriodUnearned ? t("لم يعمل أي يوم في الفترة: خُصم أجرها كاملًا") : ""].filter(Boolean).join(" — ") || undefined}>{moneyText(c.absenceDeduction + c.unpaidLeaveDeduction)}</td>
                         <td className="px-2 py-2 text-orange-600">{moneyText(c.socialInsurance)}</td>
                         <td className="px-2 py-2 text-red-600">{moneyText(c.penalties + c.loans + c.fixedDeductions + c.allowanceDeductions)}</td>

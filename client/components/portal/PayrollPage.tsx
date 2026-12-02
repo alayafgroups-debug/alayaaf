@@ -74,7 +74,8 @@ export default function PayrollPage({ onBack }: Props) {
       - selected.advance_deduction - selected.expense_reduction);
     const lines: { label: string; value: number; color: string; negative?: boolean }[] = [
       { label: "الراتب الأساسي", value: selected.basic_salary, color: "text-gray-800" },
-      { label: "البدلات والإضافي", value: selected.allowances, color: "text-green-600" },
+      // صف الرواتب يجمع البدلات والإضافي والامتيازات (HR-30) في عمود واحد
+      { label: /(^| - )امتيازات [0-9]/.test(selected.notes ?? "") ? "البدلات والإضافي والامتيازات" : "البدلات والإضافي", value: selected.allowances, color: "text-green-600" },
     ];
     if (selected.social_insurance_deduction) lines.push({ label: "حصتك في التأمينات الاجتماعية", value: selected.social_insurance_deduction, color: "text-orange-600", negative: true });
     if (selected.expense_reduction) lines.push({ label: "غياب وإجازات بدون راتب وبدلات مخصومة", value: selected.expense_reduction, color: "text-red-600", negative: true });

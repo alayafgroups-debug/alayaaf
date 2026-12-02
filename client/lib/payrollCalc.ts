@@ -22,8 +22,8 @@ export const round2 = (value: number) => Math.round((Number(value) + Number.EPSI
 // الإعدادات
 // ---------------------------------------------------------------------------
 export type PayrollPolicy = {
-  /** أساس قيمة يوم الغياب: الأساسي فقط، أو الأساسي + البدلات */
-  absenceBasis: "basic" | "basic_allowances";
+  /** أساس قيمة يوم الغياب: الأساسي فقط، أو الأساسي + البدلات، أو الأساسي + البدلات + امتيازات الشهر (HR-30) */
+  absenceBasis: "basic" | "basic_allowances" | "basic_allowances_privileges";
   /** قاسم قيمة اليوم: 30 ثابت أو أيام الشهر الفعلية */
   dayDivisor: "fixed30" | "actual";
   excludeAdvances: boolean;
@@ -56,7 +56,9 @@ export const payrollPolicyFromSettings = (settings: Record<string, unknown> | nu
   const absenceCalc = String(settings.absenceCalc ?? "");
   const monthDays = String(settings.monthDaysMethod ?? "");
   return {
-    absenceBasis: absenceCalc === "basic" ? "basic" : absenceCalc ? "basic_allowances" : DEFAULT_PAYROLL_POLICY.absenceBasis,
+    absenceBasis: absenceCalc === "basic" ? "basic"
+      : absenceCalc === "basic_allowances_privileges" ? "basic_allowances_privileges"
+        : absenceCalc ? "basic_allowances" : DEFAULT_PAYROLL_POLICY.absenceBasis,
     dayDivisor: monthDays.includes("الفعلي") ? "actual" : "fixed30",
     excludeAdvances: settings.excludeAdvances === true,
     // مفتاح جديد عمدًا: القيمة القديمة earnedSalary حُفظت سابقًا "نعم" افتراضيًا ولم تكن مطبّقة،
@@ -129,6 +131,8 @@ export type PayrollAttendanceRecord = DayRecord & { date: string };
 
 /** اقتطاع شهري (HR-13، جدول hr_deductions): مبلغ ثابت، أو نسبة من الأساسي المستحق */
 export type PayrollFixedDeduction = { type: string; calcType: "amount" | "percent"; value: number };
+/** امتياز الشهر (HR-30، جدول hr_privileges): مبلغ يُضاف إلى الاستحقاقات كما هو (لا يُناسب بأيام الخدمة) */
+export type PayrollPrivilege = { type: string; amount: number };
 
 const MISSING_TABLE_CODES = ["42P01", "PGRST205"];
 
@@ -153,6 +157,8 @@ export type PayrollLineInput = {
   advanceInstallment: number;
   /** الاقتطاعات الشهرية السارية في الشهر */
   fixedDeductions?: PayrollFixedDeduction[];
+  /** امتيازات الشهر (مكافآت، جوائز، تذاكر سفر...) */
+  privileges?: PayrollPrivilege[];
   policy: PayrollPolicy;
 };
 
@@ -195,6 +201,9 @@ export type PayrollLine = {
   allowances: number;
   overtimeHours: number;
   overtime: number;
+  /** امتيازات الشهر وأنواعها بمبالغها (HR-30) */
+  privileges: number;
+  privilegeLabels: string[];
   grossEarnings: number;
   dailyRate: number;
   absenceDeduction: number;
@@ -240,6 +249,8 @@ export const employedFactor = (policy: PayrollPolicy, monthDays: number, notEmpl
   if (policy.dayDivisor === "actual") return employedDays / monthDays;
   return Math.min(1, Math.max(1 / 30, 1 - notEmployedDays / 30));
 };
+
+const noteSafe = (value: string) => String(value ?? "").replace(/[()،]/g, " ").replace(/\s+[-—]\s+/g, " ").replace(/\s+/g, " ").trim();
 
 export const computePayrollLine = (input: PayrollLineInput): PayrollLine => {
   const { employee, period, today, policy } = input;
@@ -320,19 +331,30 @@ export const computePayrollLine = (input: PayrollLineInput): PayrollLine => {
   const allowances = round2(fullAllowances * factor);
   const proratedReduction = round2(fullBasic + fullAllowances - basic - allowances);
   const overtime = round2(Math.max(0, input.overtime.amount));
-  const grossEarnings = round2(basic + allowances + overtime);
+  // الامتيازات (HR-30): مبلغ الشهر كما سُجّل، بلا تناسب
+  const privilegeItems = (input.privileges ?? [])
+    .map((item) => ({ type: item.type, amount: round2(Math.max(0, Number(item.amount) || 0)) }))
+    .filter((item) => item.amount > 0);
+  const privileges = round2(privilegeItems.reduce((sum, item) => sum + item.amount, 0));
+  // اسم النوع في الملاحظات بلا فواصلها (« - » و«،» والأقواس) حتى لا تُقرأ أجزاء الملاحظات خطأً
+  const privilegeLabels = privilegeItems.map((item) => `${noteSafe(item.type) || "امتياز"} ${item.amount.toFixed(2)}`);
+  const grossEarnings = round2(basic + allowances + overtime + privileges);
 
   const divisor = policy.dayDivisor === "actual" ? monthDays : 30;
+  // الامتيازات تدخل قيمة يوم الغياب فقط بخيار «الأساسي + البدلات + الامتيازات» في إعدادات الراتب
+  const privilegeBase = policy.absenceBasis === "basic_allowances_privileges" ? privileges : 0;
   // قيمة اليوم من الراتب الشهري الكامل (لا من المستحق بعد التناسب)
-  const rateBase = policy.absenceBasis === "basic" ? fullBasic : fullBasic + fullAllowances;
+  const rateBase = (policy.absenceBasis === "basic" ? fullBasic : fullBasic + fullAllowances) + privilegeBase;
   const dailyRate = round2(rateBase / divisor);
   let absenceDeduction = round2((rateBase / divisor) * absentDays);
   // الإجازة بدون راتب توقف عقد العمل (المادة 116)، فلا يُستحق عنها الأساسي ولا البدلات أيًّا كان أساس قيمة يوم الغياب
   const wageBase = fullBasic + fullAllowances;
   let unpaidLeaveDeduction = round2((wageBase / divisor) * unpaidLeaveDays);
   // لا يتجاوز خصم الغياب أساسه، ولا الغياب والإجازات معًا أجر فترة الخدمة (شهر 31 يومًا بقاسم 30 مثلًا)
-  const maxAbsence = round2(rateBase * factor);
+  // (الامتيازات لا تُناسب بأيام الخدمة، فتُضاف إلى الحدين كما هي حين تدخل قيمة اليوم)
+  const maxAbsence = round2((rateBase - privilegeBase) * factor + privilegeBase);
   const maxUnearned = round2(wageBase * factor);
+  const maxUnearnedTotal = round2(maxUnearned + privilegeBase);
   // لم يعمل يومًا ولم يكن في إجازة مدفوعة: كل أيام عمله غياب أو إجازة بدون راتب، فلا أجر للفترة
   // (لا أساسي ولا بدلات؛ أيام الراحة والعطل تابعة لأيام العمل ولا تُستحق وحدها)
   const fullPeriodUnearned = factor > 0 && workDays > 0 && !earnedAnyDay && absentDays + unpaidLeaveWorkDays >= workDays;
@@ -342,12 +364,12 @@ export const computePayrollLine = (input: PayrollLineInput): PayrollLine => {
       absenceDeduction = 0;
     } else {
       unpaidLeaveDeduction = Math.min(unpaidLeaveDeduction, maxUnearned);
-      absenceDeduction = round2(maxUnearned - unpaidLeaveDeduction);
+      absenceDeduction = round2(maxUnearnedTotal - unpaidLeaveDeduction);
     }
   } else {
     absenceDeduction = Math.min(absenceDeduction, maxAbsence);
-    if (absenceDeduction + unpaidLeaveDeduction > maxUnearned) {
-      let over = round2(absenceDeduction + unpaidLeaveDeduction - maxUnearned);
+    if (absenceDeduction + unpaidLeaveDeduction > maxUnearnedTotal) {
+      let over = round2(absenceDeduction + unpaidLeaveDeduction - maxUnearnedTotal);
       const cutAbsence = Math.min(absenceDeduction, over);
       absenceDeduction = round2(absenceDeduction - cutAbsence);
       over = round2(over - cutAbsence);
@@ -433,6 +455,8 @@ export const computePayrollLine = (input: PayrollLineInput): PayrollLine => {
     allowances,
     overtimeHours: round2(Math.max(0, input.overtime.hours)),
     overtime,
+    privileges,
+    privilegeLabels,
     grossEarnings,
     dailyRate,
     absenceDeduction,
@@ -466,7 +490,11 @@ export const payrollLineNotes = (line: PayrollLine): string => {
   if (line.leaveDays) parts.push(`إجازة ${line.leaveDays}`);
   if (line.unpaidLeaveDays) parts.push(`إجازة بدون راتب أو بأجر ناقص ${line.unpaidLeaveDays} يوم (خصم ${line.unpaidLeaveDeduction.toFixed(2)})`);
   if (line.fullPeriodUnearned) parts.push("لم يعمل أي يوم في الفترة: خُصم أجرها كاملًا");
-  if (line.fullPeriodUnearned && line.socialInsurance > 0) parts.push(`حصة الموظف في التأمينات ${line.socialInsurance.toFixed(2)} تتحملها المنشأة لعدم وجود أجر`);
+  if (line.fullPeriodUnearned && line.socialInsurance > 0) {
+    // مع امتياز (HR-30) قد تُخصم الحصة من الامتياز: تتحمل المنشأة ما لم يغطه الصافي فقط
+    const borne = line.privileges > 0 ? round2(Math.min(line.socialInsurance, line.cappedDeductions)) : line.socialInsurance;
+    if (borne > 0) parts.push(`حصة الموظف في التأمينات ${borne.toFixed(2)} تتحملها المنشأة لعدم وجود أجر`);
+  }
   if (line.notEmployedDays) parts.push(`قبل التعيين ${line.notEmployedDays} يوم (المستحق ${line.basic.toFixed(2)} أساسي + ${line.allowances.toFixed(2)} بدلات من ${line.fullBasic.toFixed(2)} + ${line.fullAllowances.toFixed(2)})`);
   if (line.penalties) parts.push(`جزاءات ${line.penalties.toFixed(2)}`);
   if (line.penaltiesCarried > 0) parts.push(`جزاءات متبقية تُخصم في الأشهر التالية ${line.penaltiesCarried.toFixed(2)} (لا يُخصم في الشهر أكثر من أجر 5 أيام ${line.penaltyCap.toFixed(2)} — المادة 72)`);
@@ -477,6 +505,7 @@ export const payrollLineNotes = (line: PayrollLine): string => {
   if (line.halfWageReduction) parts.push(`خُفّضت السلف والاقتطاعات والجزاءات ${line.halfWageReduction.toFixed(2)} حتى لا يتجاوز المحسوم نصف الأجر المستحق (المادة 93: ${line.halfWageCap.toFixed(2)})`);
   if (line.allowanceDeductions) parts.push(`بدلات مخصومة ${line.allowanceDeductions.toFixed(2)}`);
   if (line.overtime) parts.push(`إضافي ${line.overtime.toFixed(2)}`);
+  if (line.privileges) parts.push(`امتيازات ${line.privileges.toFixed(2)}${line.privilegeLabels.length ? ` (${line.privilegeLabels.join("، ")})` : ""}`);
   if (line.cappedDeductions) parts.push(`خُفّضت الاستقطاعات ${line.cappedDeductions.toFixed(2)} حتى لا يكون الصافي سالبًا`);
   return parts.join(" - ");
 };
@@ -686,8 +715,9 @@ export async function computePayroll(employeeIds: string[], period: string, opti
   const overtimeById = new Map<string, { hours: number; amount: number }>();
   const advancesById = new Map<string, number>();
   const fixedDeductionsById = new Map<string, PayrollFixedDeduction[]>();
+  const privilegesById = new Map<string, PayrollPrivilege[]>();
   for (const part of chunk(ids)) {
-    const [penaltyRows, overtimeResult, advanceResult, deductionResult] = await Promise.all([
+    const [penaltyRows, overtimeResult, advanceResult, deductionResult, privilegeResult] = await Promise.all([
       // كل الجزاءات حتى نهاية الشهر: المعتمد منها فقط يُخصم، والمتبقي بعد سقف المادة 72 يُرحَّل
       fetchAllRows<Record<string, unknown>>((start, end) => supabase
         .from("penalties")
@@ -723,7 +753,29 @@ export async function computePayroll(employeeIds: string[], period: string, opti
         .order("id")
         .range(start, end))
         .then((data) => ({ data, error: null as unknown }), (error: unknown) => ({ data: [] as Record<string, unknown>[], error })),
+      // الامتيازات التي بدأت في الشهر أو قبله (HR-30)
+      fetchAllRows<Record<string, unknown>>((start, end) => supabase
+        .from("hr_privileges")
+        .select("employee_id, privilege_type, amount, start_month, end_month")
+        .in("employee_id", part)
+        .lte("start_month", period)
+        .order("id")
+        .range(start, end))
+        .then((data) => ({ data, error: null as unknown }), (error: unknown) => ({ data: [] as Record<string, unknown>[], error })),
     ]);
+    if (privilegeResult.error) {
+      // قبل HR-30 لا يوجد الجدول: لا امتيازات
+      if (!MISSING_TABLE_CODES.includes(errorCode(privilegeResult.error))) throw privilegeResult.error;
+    } else {
+      privilegeResult.data.forEach((row) => {
+        const endMonth = String(row.end_month ?? "").slice(0, 7);
+        if (endMonth && endMonth < period) return;
+        const amount = Number(row.amount) || 0;
+        if (amount <= 0) return;
+        const id = String(row.employee_id ?? "");
+        privilegesById.set(id, [...(privilegesById.get(id) ?? []), { type: String(row.privilege_type ?? "").trim() || "امتياز", amount }]);
+      });
+    }
     if (deductionResult.error) {
       // قبل HR-13 لا يوجد الجدول: لا اقتطاعات شهرية
       if (!MISSING_TABLE_CODES.includes(errorCode(deductionResult.error))) throw deductionResult.error;
@@ -889,6 +941,7 @@ export async function computePayroll(employeeIds: string[], period: string, opti
       overtime: overtimeById.get(id) ?? { hours: 0, amount: 0 },
       advanceInstallment: advancesById.get(id) ?? 0,
       fixedDeductions: fixedDeductionsById.get(id) ?? [],
+      privileges: privilegesById.get(id) ?? [],
       policy,
     });
     lines.set(id, line);
@@ -919,8 +972,9 @@ export const payrollRowValues = (line: PayrollLine, employee: PayrollEmployeeRow
   emp_name: employee.name,
   department: employee.sectionName || employee.departmentName,
   basic_salary: line.basic,
-  // عمود allowances في الرواتب = البدلات + الإضافي (كما كان)، فيبقى: الأساسي + البدلات − الاستقطاعات = الصافي
-  allowances: round2(line.allowances + line.overtime),
+  // عمود allowances في الرواتب = البدلات + الإضافي (كما كان) + الامتيازات (HR-30)، فيبقى: الأساسي + البدلات − الاستقطاعات = الصافي
+  // (تفصيل الإضافي والامتيازات في الملاحظات: «إضافي X» و«امتيازات X»)
+  allowances: round2(line.allowances + line.overtime + line.privileges),
   social_insurance_deduction: line.socialInsurance,
   social_insurance_rate: line.socialInsurance > 0 ? line.socialInsuranceRate : 0,
   nationality_snapshot: employee.nationality,

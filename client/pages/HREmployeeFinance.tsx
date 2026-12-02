@@ -11,6 +11,7 @@ import { advanceMinStartMonth, advanceSkipsById, advanceStartMonth, allocateAdva
 import { AdvanceEditDialog, AdvanceSkipsDialog, deleteAdvance, type AdvanceActionTarget } from "@/components/hr/AdvanceDialogs";
 import EmployeeDeductionsPanel from "@/components/hr/EmployeeDeductionsPanel";
 import EmployeeOvertimePanel from "@/components/hr/EmployeeOvertimePanel";
+import EmployeePrivilegesPanel from "@/components/hr/EmployeePrivilegesPanel";
 import { isEmployeeActive } from "@/lib/employeeStatus";
 import { addDays, monthRange, riyadhMonth, riyadhToday } from "@/lib/hrDates";
 import { canManagePerm, readUserSession } from "@/lib/authSession";
@@ -27,8 +28,10 @@ import { useI18n } from "@/i18n";
  *   HR-14: شهر البداية من شهر التعيين (وحتى 24 شهرًا للخلف)، و«المسدد قبل النظام» لما خُصم في سمارت.
  * - الساعات الإضافية (HR-14، كما في سمارت): سجلاته وإجماليها لكل شهر (للعرض).
  * - الجزاءات: تُسجَّل معلقة ويعتمدها مسؤول جزاءات آخر (HR-12)، ويخصمها مسير الرواتب بحد المادة 72.
+ * - الامتيازات (HR-30، كما في سمارت): جوائز ومكافآت وتذاكر سفر وغيرها (جدول hr_privileges)، مبلغ يُضاف إلى استحقاقات
+ *   كل شهر في فترته، يسجّله مسؤول الرواتب ولا يتغير في شهر رواتب معتمد.
  */
-type Tab = "allowances" | "deductions" | "advances" | "overtime" | "penalties";
+type Tab = "allowances" | "privileges" | "deductions" | "advances" | "overtime" | "penalties";
 type RawAllowance = Record<string, unknown>;
 /** بند من employees.allowances: index موضعه في المصفوفة كاملة، وrawJson نصه كما هو لمطابقة البنود القديمة بلا معرّف */
 type AllowanceRow = { index: number; id: string; hasId: boolean; rawJson: string; type: string; amount: number; from: string; to: string; deduction: boolean };
@@ -36,6 +39,8 @@ type Employee = {
   id: string;
   empId: string;
   name: string;
+  /** «الاسم كامل إنجليزي» (first_name) للعرض في الواجهة الإنجليزية */
+  englishName: string;
   department: string;
   directorate: string;
   jobTitle: string;
@@ -86,6 +91,7 @@ type PenaltyDraft = { type: string; amount: string; date: string; reason: string
 
 const TABS: { key: Tab; label: string }[] = [
   { key: "allowances", label: "البدلات" },
+  { key: "privileges", label: "الامتيازات" },
   { key: "deductions", label: "الاقتطاعات" },
   { key: "advances", label: "السلف" },
   { key: "overtime", label: "الساعات الإضافية" },
@@ -145,7 +151,7 @@ export default function HREmployeeFinance() {
 
 function EmployeeFinancePage({ id }: { id: string }) {
   const navigate = useNavigate();
-  const { t, direction, formatNumber } = useI18n();
+  const { t, locale, direction, formatNumber } = useI18n();
   const { permissions } = useRolePermissions();
   // تعديل البدلات يتطلب الصلاحيتين معًا (كما تفرض قاعدة البيانات على ملف الموظف)
   const canEditPay = canManagePerm(permissions, "hr.payroll", "module.hr") && canManagePerm(permissions, "hr.employees", "module.hr");
@@ -176,6 +182,7 @@ function EmployeeFinancePage({ id }: { id: string }) {
   const [skippingAdvance, setSkippingAdvance] = useState<AdvanceActionTarget | null>(null);
   const [deductionCount, setDeductionCount] = useState(0);
   const [overtimeCount, setOvertimeCount] = useState(0);
+  const [privilegeCount, setPrivilegeCount] = useState(0);
   // من سجّل السلفة أو الجزاء لا يعتمده (إلا مدير النظام): تُخفى أزرار القرار عنه
   const [myUid, setMyUid] = useState("");
   const [isMainAdmin, setIsMainAdmin] = useState(false);
@@ -223,6 +230,7 @@ function EmployeeFinancePage({ id }: { id: string }) {
         id: text(record.id),
         empId: text(record.emp_id),
         name: text(record.name) || text(record.first_name),
+        englishName: text(record.first_name),
         department: text(record.department),
         directorate: text(record.directorate),
         jobTitle: text(record.job_title),
@@ -235,7 +243,7 @@ function EmployeeFinancePage({ id }: { id: string }) {
         hireDate: text(record.hire_date).slice(0, 10),
       };
 
-      const [advanceResult, penaltyResult, configResult, decisionResult, payrollResult, terminationResult, deductionCountResult, overtimeCountResult] = await Promise.all([
+      const [advanceResult, penaltyResult, configResult, decisionResult, payrollResult, terminationResult, deductionCountResult, overtimeCountResult, privilegeCountResult] = await Promise.all([
         supabase.from("hr_advances").select("*").eq("employee_id", loaded.id),
         supabase.from("penalties").select("*").eq("employee_id", loaded.id).order("date", { ascending: false }),
         supabase.from("hr_config_items").select("config_type, name_ar, status").eq("config_type", "allowance"),
@@ -251,6 +259,8 @@ function EmployeeFinancePage({ id }: { id: string }) {
         supabase.from("hr_deductions").select("id", { count: "exact", head: true }).eq("employee_id", loaded.id),
         // عدد سجلات الساعات الإضافية للعداد في التبويب (HR-14)
         supabase.from("overtime_records").select("id", { count: "exact", head: true }).eq("employee_id", loaded.id),
+        // عدد الامتيازات للعداد في التبويب (HR-30)؛ قبله لا يوجد الجدول فيبقى صفرًا
+        supabase.from("hr_privileges").select("id", { count: "exact", head: true }).eq("employee_id", loaded.id),
       ]);
       if (seq !== loadSeq.current) return;
       // قبل HR-13 لا يوجد العمود: لا سداد من نهاية الخدمة؛ وأي خطأ آخر يُنبَّه إليه
@@ -258,6 +268,7 @@ function EmployeeFinancePage({ id }: { id: string }) {
       const terminationCredit = terminationResult.error ? 0 : (terminationAdvanceCredits((terminationResult.data ?? []) as Record<string, unknown>[]).get(loaded.id) ?? 0);
       if (!deductionCountResult.error) setDeductionCount(deductionCountResult.count ?? 0);
       if (!overtimeCountResult.error) setOvertimeCount(overtimeCountResult.count ?? 0);
+      if (!privilegeCountResult.error) setPrivilegeCount(privilegeCountResult.count ?? 0);
 
       if (advanceResult.error) {
         setAdvances([]);
@@ -885,6 +896,7 @@ function EmployeeFinancePage({ id }: { id: string }) {
 
   const counts: Record<Tab, number> = {
     allowances: allowanceRows.filter((row) => !row.deduction).length,
+    privileges: privilegeCount,
     deductions: deductionCount + allowanceRows.filter((row) => row.deduction).length,
     advances: advances.length,
     overtime: overtimeCount,
@@ -922,7 +934,7 @@ function EmployeeFinancePage({ id }: { id: string }) {
         {employee && (
           <>
             <div className="grid gap-3 rounded-xl border border-slate-200 bg-white p-4 text-sm shadow-sm sm:grid-cols-2 lg:grid-cols-4">
-              <div><span className="block text-xs text-gray-500">{t("الاسم")}</span><strong>{employee.name || "—"}</strong></div>
+              <div><span className="block text-xs text-gray-500">{t("الاسم")}</span><strong>{(locale === "en" && employee.englishName) || employee.name || "—"}</strong></div>
               <div><span className="block text-xs text-gray-500">{t("الرقم الوظيفي")}</span><strong>{employee.empId || "—"}</strong></div>
               <div><span className="block text-xs text-gray-500">{t("الإدارة")}</span><strong>{employee.directorate || "—"}</strong></div>
               <div><span className="block text-xs text-gray-500">{t("القسم")}</span><strong>{employee.department || "—"}</strong></div>
@@ -960,6 +972,15 @@ function EmployeeFinancePage({ id }: { id: string }) {
               </div>
               <div className="p-4">
                 {tab === "allowances" && renderItems(false)}
+                {tab === "privileges" && (
+                  <EmployeePrivilegesPanel
+                    employeeId={employee.id}
+                    canManage={canDeductions}
+                    isOwn={isOwn}
+                    active={isEmployeeActive(employee.status)}
+                    onCountChange={setPrivilegeCount}
+                  />
+                )}
                 {tab === "deductions" && (
                   <div className="space-y-5">
                     <EmployeeDeductionsPanel

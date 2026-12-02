@@ -28,6 +28,11 @@ const PATTERNS: Array<[RegExp, (match: RegExpMatchArray) => string]> = [
   [new RegExp(`^خُفّضت السلف والاقتطاعات والجزاءات ${N} حتى لا يتجاوز المحسوم نصف الأجر المستحق \\(المادة 93: ${N}\\)$`), (m) => `Advances, deductions and penalties reduced by ${m[1]} so deductions do not exceed half the due wage (Article 93: ${m[2]})`],
   [new RegExp(`^بدلات مخصومة ${N}$`), (m) => `Deducted allowances ${m[1]}`],
   [new RegExp(`^إضافي ${N}$`), (m) => `Overtime ${m[1]}`],
+  // الامتيازات (HR-30): «امتيازات المجموع (النوع المبلغ، ...)»
+  [new RegExp(`^امتيازات ${N}(?: \\((.*)\\))?$`), (m) => `Privileges ${m[1]}${m[2] ? ` (${m[2].split("، ").map((label) => {
+    const item = label.match(/^(.*) ([0-9][0-9.,]*)$/);
+    return item ? `${translateText(item[1])} ${item[2]}` : translateText(label);
+  }).join(", ")})` : ""}`],
   [new RegExp(`^خُفّضت الاستقطاعات ${N} حتى لا يكون الصافي سالبًا$`), (m) => `Deductions reduced by ${m[1]} so the net is not negative`],
 ];
 

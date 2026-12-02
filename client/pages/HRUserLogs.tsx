@@ -36,6 +36,7 @@ const KNOWN_MODULES: Array<[string, string]> = [
   ["audit.overtime", "الساعات الإضافية"],
   ["audit.advances", "السلف"],
   ["audit.deductions", "الاقتطاعات"],
+  ["audit.privileges", "الامتيازات"],
 ];
 
 const MODULE_COLORS: Record<string, string> = {

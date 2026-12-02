@@ -44,6 +44,8 @@ type Employee = {
 type Figures = {
   basic: number;
   allowances: number;
+  /** في البدلات امتيازات (HR-30): تُسمّى «البدلات والإضافي والامتيازات» */
+  withPrivileges: boolean;
   gross: number;
   socialInsurance: number;
   expenseReduction: number;
@@ -127,7 +129,9 @@ const lineFigures = (line: PayrollLine): Figures => {
   const expenseReduction = round2(line.absenceDeduction + line.unpaidLeaveDeduction + line.allowanceDeductions);
   return {
     basic: line.basic,
-    allowances: round2(line.allowances + line.overtime),
+    // كما يُحفظ في صف الرواتب: البدلات + الإضافي + الامتيازات (HR-30)
+    allowances: round2(line.allowances + line.overtime + line.privileges),
+    withPrivileges: line.privileges > 0,
     gross: line.grossEarnings,
     socialInsurance: line.socialInsurance,
     expenseReduction,
@@ -152,6 +156,7 @@ const rowFigures = (row: Record<string, unknown>): Figures => {
   return {
     basic,
     allowances,
+    withPrivileges: /(^| - )امتيازات [0-9]/.test(String(row.notes ?? "")),
     gross: round2(basic + allowances),
     socialInsurance,
     expenseReduction,
@@ -442,7 +447,7 @@ export default function HREmployeeFullReport() {
           <div class="section-title"><h3>${escapeHtml(t("الراتب"))}</h3><span class="state ${report.estimated ? "est" : ""}">${escapeHtml(t(report.statusLabel))}</span></div>
           ${figures ? `<div class="finance-grid">
             <div><span>${escapeHtml(t("الراتب الأساسي المستحق"))}</span><strong>${money(figures.basic)} ${currency}</strong></div>
-            <div><span>${escapeHtml(t("البدلات والإضافي"))}</span><strong>${money(figures.allowances)} ${currency}</strong></div>
+            <div><span>${escapeHtml(t(figures.withPrivileges ? "البدلات والإضافي والامتيازات" : "البدلات والإضافي"))}</span><strong>${money(figures.allowances)} ${currency}</strong></div>
             <div class="gross"><span>${escapeHtml(t("إجمالي الاستحقاق"))}</span><strong>${money(figures.gross)} ${currency}</strong></div>
             <div class="deduction"><span>${escapeHtml(t("إجمالي الاستقطاعات"))}</span><strong>− ${money(figures.deductions)} ${currency}</strong></div>
           </div>` : ""}

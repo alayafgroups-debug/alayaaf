@@ -6350,6 +6350,50 @@ Object.assign(translations, {
   "من لا يسجل حضوره اجعله «معفي من الحضور اليومي» في ملفه. والموظف الجديد: سجّل «تاريخ التعيين» في ملفه، فلا يُصرف له ما قبله.": "Set employees who do not record attendance to “Exempt from daily attendance” in their file. For a new employee, enter the “Hire date” in the file so nothing before it is paid.",
 });
 
+// HR-30: الامتيازات في البيانات المالية للموظف (كتبويب سمارت) وفي كشف الرواتب
+Object.assign(translations, {
+  "الامتيازات": "Privileges",
+  "امتياز": "Privilege",
+  "نوع الامتياز": "Privilege type",
+  "قيمة الامتياز": "Privilege amount",
+  "حدد نوع الامتياز": "Select the privilege type",
+  "زيادة": "Raise",
+  "بدل إنتداب": "Assignment allowance",
+  "تذاكر سفر": "Travel tickets",
+  "تكاليف دراسة": "Study costs",
+  "شهر الانتهاء": "End month",
+  "مستمر حتى إيقافه": "Ongoing until stopped",
+  "إضافة امتياز": "Add privilege",
+  "تعديل الامتياز": "Edit privilege",
+  "حذف الامتياز": "Delete the privilege",
+  "حُذف الامتياز": "Privilege deleted",
+  "حُفظ تعديل الامتياز": "Privilege changes saved",
+  "سُجّل الامتياز؛ يضيفه كشف الراتب لكل شهر في فترته": "Privilege recorded; the payroll statement adds it to every month in its period",
+  "تعذر حفظ الامتياز": "Could not save the privilege",
+  "تعذر تحميل الامتيازات": "Could not load the privileges",
+  "لا توجد امتيازات": "No privileges",
+  "اختر نوع الامتياز": "Choose the privilege type",
+  "أدخل قيمة امتياز أكبر من صفر": "Enter a privilege amount greater than zero",
+  "اختر شهر الانتهاء، أو حدّد «مستمر»": "Choose the end month, or tick “Ongoing”",
+  "شهر الانتهاء لا يسبق شهر البداية": "The end month cannot be before the start month",
+  "لم يُحفظ شيء: لا تملك صلاحية الامتيازات": "Nothing was saved: you do not have privileges permission",
+  "لم يُحذف شيء: لا تملك صلاحية الامتيازات": "Nothing was deleted: you do not have privileges permission",
+  "الامتيازات تحتاج تحديث قاعدة البيانات (HR-30)": "Privileges require the database update (HR-30)",
+  "امتيازات الشهر الحالي": "Current month privileges",
+  "إضافة الامتيازات وتعديلها تتطلب صلاحية إدارة الرواتب": "Adding and editing privileges requires payroll management permission",
+  "الامتياز (جوائز، مكافآت، زيادة، بدل انتداب، تذاكر سفر، تكاليف دراسة) مبلغ يُضاف إلى استحقاقات الموظف في كل شهر من شهر البداية إلى شهر الانتهاء: اجعلهما شهرًا واحدًا للمكافأة لمرة واحدة، أو «مستمر» حتى تُنهيه. يحسبه كشف الرواتب ضمن الاستحقاقات. ما صُرف في شهر رواتبه معتمدة لا يتغير ولا يُحذف؛ ولإيقاف امتياز مستمر عدّل شهر الانتهاء.": "A privilege (awards, bonuses, raise, assignment allowance, travel tickets, study costs) is an amount added to the employee's earnings in every month from the start month to the end month: make them the same month for a one-time bonus, or “Ongoing” until you end it. The payroll statement includes it in earnings. What was paid in a month whose payroll is approved does not change and cannot be deleted; to stop an ongoing privilege, edit its end month.",
+  "قيمة يوم الغياب = الراتب الأساسي + البدلات + الامتيازات": "Absence day value = Basic salary + Allowances + Privileges",
+  "البدلات والإضافي والامتيازات": "Allowances, overtime and privileges",
+  "خيار «البدلات + الامتيازات» في قيمة يوم الغياب يضيف امتيازات الموظف في الشهر (البيانات المالية للموظف ← الامتيازات) إلى قيمة اليوم.": "The “Allowances + Privileges” option for the absence day value adds the employee's privileges for the month (Employee financial data → Privileges) to the day value.",
+  "الامتيازات تتطلب صلاحية إدارة الرواتب": "Privileges require payroll management permission",
+  "لا تسجّل امتيازًا لنفسك ولا تعدّله؛ يتولاه مسؤول رواتب آخر": "Do not record or edit a privilege for yourself; another payroll officer handles it",
+  "لا يُنقل الامتياز إلى موظف آخر؛ احذفه وسجّله من جديد": "A privilege cannot be moved to another employee; delete it and record it again",
+  "اختر نوع الامتياز (100 حرف أو أقل)": "Choose the privilege type (100 characters or fewer)",
+  "قيمة الامتياز أكبر من صفر ولا تتجاوز 1000000": "The privilege amount must be greater than zero and not exceed 1000000",
+  "شهر البداية مطلوب، وشهر الانتهاء لا يسبقه": "The start month is required, and the end month cannot be before it",
+  "رواتب الموظف لشهر في فترة الامتياز معتمدة أو مرحّلة أو موقوفة الصرف أو داخل طلب اعتماد معلق؛ لا يُضاف فيه امتياز ولا يُغيَّر مبلغه أو نوعه ولا يُحذف. لإيقاف امتياز مستمر عدّل شهر الانتهاء": "The employee's payroll for a month in the privilege period is approved, posted, payment-held or in a pending approval request; a privilege cannot be added there, nor its amount or type changed, nor deleted. To stop an ongoing privilege, edit its end month",
+});
+
 export function useI18n() {
   const value = useContext(I18nContext);
   if (!value) throw new Error("useI18n must be used inside I18nProvider");

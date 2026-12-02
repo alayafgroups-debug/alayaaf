@@ -16,7 +16,7 @@ export type ArchivePayrollRecord = {
   empName: string;
   department: string;
   basicSalary: number;
-  /** عمود allowances في صف الرواتب = البدلات + قيمة الإضافي */
+  /** عمود allowances في صف الرواتب = البدلات + قيمة الإضافي + الامتيازات (HR-30) */
   allowances: number;
   socialInsurance: number;
   deductions: number;
@@ -62,6 +62,7 @@ const COLUMNS: StatementColumn[] = [
   { key: "absenceDays", label: "مجموع أيام الغياب", group: "بيانات العمل", width: 15 },
   { key: "basicSalary", label: "الراتب الأساسي", group: "الاستحقاقات", width: 16, money: true },
   { key: "overtime", label: "قيمة الساعات الإضافية", group: "الاستحقاقات", width: 16, money: true },
+  { key: "privileges", label: "الامتيازات", group: "الاستحقاقات", width: 14, money: true },
   { key: "allowances", label: "البدلات", group: "الاستحقاقات", width: 14, money: true },
   { key: "totalEarnings", label: "إجمالي الاستحقاقات", group: "الاستحقاقات", width: 18, money: true },
   { key: "absenceDeduction", label: "غياب", group: "الاقتطاعات", width: 13, money: true },
@@ -77,8 +78,8 @@ const COLUMNS: StatementColumn[] = [
   { key: "status", label: "الحالة", group: "السجل", width: 12 },
 ];
 
-// أعمدة الطباعة كنموذج سمارت (كطباعة كشف الرواتب)، والتأمينات إن خُصم منها شيء في الشهر
-const PRINT_KEYS = ["name", "absenceDays", "basicSalary", "allowances", "overtime", "totalEarnings", "absenceDeduction", "socialInsurance", "totalDeductions", "loans", "payable"];
+// أعمدة الطباعة كنموذج سمارت (كطباعة كشف الرواتب)، والتأمينات إن خُصم منها شيء في الشهر، والامتيازات إن صُرف منها شيء
+const PRINT_KEYS = ["name", "absenceDays", "basicSalary", "allowances", "overtime", "privileges", "totalEarnings", "absenceDeduction", "socialInsurance", "totalDeductions", "loans", "payable"];
 
 // ألوان أقسام طرق الصرف وطرق بلا توقيع: مشتركة مع كشف الرواتب وExcel (statementTheme)
 const METHOD_PRINT_COLORS = METHOD_STATEMENT_COLORS;
@@ -95,7 +96,7 @@ const escapeHtml = (value: unknown) => String(value ?? "").replace(/&/g, "&amp;"
 export const parsePayrollNotes = (notes: string) => {
   const result: {
     workDays?: number; presentDays?: number; absentDays?: number; absenceDeduction?: number; unpaidLeaveDeduction?: number;
-    fixedDeductions?: number; allowanceDeductions?: number; overtime?: number;
+    fixedDeductions?: number; allowanceDeductions?: number; overtime?: number; privileges?: number;
   } = {};
   const text = String(notes ?? "");
   const number = "(-?\\d+(?:\\.\\d+)?)";
@@ -111,6 +112,8 @@ export const parsePayrollNotes = (notes: string) => {
     ["fixedDeductions", new RegExp(`${start}اقتطاعات شهرية ${number}(?=$| - | — | \\()`)],
     ["allowanceDeductions", new RegExp(`${start}بدلات مخصومة ${number}${end}`)],
     ["overtime", new RegExp(`${start}إضافي ${number}${end}`)],
+    // الامتيازات (HR-30): الرقم بعد الاسم، ثم أنواعها بين قوسين
+    ["privileges", new RegExp(`${start}امتيازات ${number}(?=$| - | — | \\()`)],
   ];
   for (const [key, pattern] of patterns) {
     const match = text.match(pattern);
@@ -124,6 +127,7 @@ type StatementRow = Record<string, string | number> & { methodKey: string };
 const statementRow = (record: ArchivePayrollRecord, employee: ArchiveEmployeeInfo | undefined, t: Translate): StatementRow => {
   const parts = parsePayrollNotes(record.notes);
   const overtime = round2(Math.max(0, Math.min(record.allowances, parts.overtime ?? 0)));
+  const privileges = round2(Math.max(0, Math.min(record.allowances - overtime, parts.privileges ?? 0)));
   let absenceDeduction = round2(parts.absenceDeduction ?? 0);
   const unpaidLeaveDeduction = round2(parts.unpaidLeaveDeduction ?? 0);
   const allowanceDeductions = round2(parts.allowanceDeductions ?? 0);
@@ -143,7 +147,8 @@ const statementRow = (record: ArchivePayrollRecord, employee: ArchiveEmployeeInf
     absenceDays: parts.absentDays ?? "",
     basicSalary: round2(record.basicSalary),
     overtime,
-    allowances: round2(Math.max(0, record.allowances - overtime)),
+    privileges,
+    allowances: round2(Math.max(0, record.allowances - overtime - privileges)),
     totalEarnings: round2(record.basicSalary + record.allowances),
     absenceDeduction,
     unpaidLeaveDeduction,
@@ -236,7 +241,9 @@ export async function exportArchiveStatementExcel(statements: MonthStatement[], 
     writeStatementSheet(workbook, sheet, {
       title: statement.title,
       meta: [...statement.meta, t("طريقة الصرف وبيانات البنك من ملف الموظف الحالي")],
-      columns: COLUMNS.map((column) => ({ key: column.key, label: t(column.label), width: column.key === "name" ? Math.max(column.width, 30) : column.width, money: column.money })),
+      columns: COLUMNS
+        .filter((column) => column.key !== "privileges" || Number(statement.totals.privileges ?? 0) > 0)
+        .map((column) => ({ key: column.key, label: t(column.label), width: column.key === "name" ? Math.max(column.width, 30) : column.width, money: column.money })),
       sections: statement.sections.map((section) => ({
         method: statement.grouped && section.key !== "unspecified" ? section.key : "",
         rows: section.rows,
@@ -271,6 +278,7 @@ export function printArchiveStatement(statements: MonthStatement[], context: Arc
     const statuses = new Set(statement.sections.flatMap((section) => section.rows.map((row) => String(row.status))));
     const cols = [...PRINT_KEYS, ...(statuses.size > 1 ? ["status"] : [])]
       .filter((key) => key !== "socialInsurance" || Number(statement.totals.socialInsurance ?? 0) > 0)
+      .filter((key) => key !== "privileges" || Number(statement.totals.privileges ?? 0) > 0)
       .map((key) => COLUMNS.find((column) => column.key === key)!)
       .filter(Boolean);
     const count = cols.length;

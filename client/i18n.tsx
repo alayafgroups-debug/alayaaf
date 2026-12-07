@@ -6394,6 +6394,19 @@ Object.assign(translations, {
   "رواتب الموظف لشهر في فترة الامتياز معتمدة أو مرحّلة أو موقوفة الصرف أو داخل طلب اعتماد معلق؛ لا يُضاف فيه امتياز ولا يُغيَّر مبلغه أو نوعه ولا يُحذف. لإيقاف امتياز مستمر عدّل شهر الانتهاء": "The employee's payroll for a month in the privilege period is approved, posted, payment-held or in a pending approval request; a privilege cannot be added there, nor its amount or type changed, nor deleted. To stop an ongoing privilege, edit its end month",
 });
 
+// HR-31: رقم الطلب، وحالة رواتب الكشف بعد حذف طلب الاعتماد، وطلبات الاعتماد التي تمنع حذف موظف
+Object.assign(translations, {
+  "بحث بنوع الطلب أو رقمه...": "Search by request type or number...",
+  "بحث بالاسم أو الرقم الوظيفي أو رقم الطلب...": "Search by name, employee ID or request number...",
+  "محفوظ — ليس في طلب معلق": "Saved — not in a pending request",
+  "موقوف — بانتظار الاعتماد": "Stopped — awaiting approval",
+  "طلب الاعتماد": "Approval request",
+  "شهر": "Month",
+  "أرسله": "Sent by",
+  "حذف طلب اعتماد الرواتب؟ يُحذف نهائيًا ويختفي من عند المستلم، وتبقى رواتب موظفيه في الكشف «محفوظ — ليس في طلب معلق» قابلة للتعديل وإعادة الإرسال. موظفوه في طلب معلق آخر يبقون فيه.": "Delete the payroll approval request? It is deleted permanently and disappears from the recipient; its employees' payroll stays in the statement as “Saved — not in a pending request”, editable and ready to resend. Employees who are also in another pending request stay in it.",
+  "له رواتب في طلب اعتماد معلق؛ احذف الطلب من «الطلبات المرسلة» (مرسله) أو يرفضه المعتمد أولًا": "Has payroll in a pending approval request; its sender deletes it from “Sent requests” or the approver rejects it first",
+});
+
 export function useI18n() {
   const value = useContext(I18nContext);
   if (!value) throw new Error("useI18n must be used inside I18nProvider");

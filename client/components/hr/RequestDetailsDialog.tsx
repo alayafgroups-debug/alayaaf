@@ -6,12 +6,15 @@ import { requestFormSchemas } from "@/components/hr/formSchemas";
 import { daysInclusive } from "@/lib/hrDates";
 import { detailCodes, isApprovalCancelDetailKey } from "@/lib/approvalCancel";
 import ApprovalCancelInfo from "@/components/hr/ApprovalCancelInfo";
+import { requestNumberLabel } from "@/lib/requestNumber";
 
 /** طلب للعرض فقط (الطلبات المرسلة وطلبات الإجازات): نفس محتوى نافذة الطلبات الواردة بلا أزرار قرار */
 export type RequestDetailsView = {
   source: "leave" | "request";
   /** معرّف الطلب: يلزم لطلب اعتماد الرواتب لعرض موظفيه (HR-25) */
   requestId?: string;
+  /** رقم الطلب التسلسلي (HR-31) */
+  requestNo?: number | null;
   requestType: string;
   status: string;
   requestDate: string;
@@ -67,7 +70,7 @@ type PayrollRequestRow = { id: string; empId: string; empName: string; departmen
 type PayrollRowsState = { requestId: string; loading: boolean; error: boolean; rows: PayrollRequestRow[] };
 
 export default function RequestDetailsDialog({ request, onClose }: { request: RequestDetailsView | null; onClose: () => void }) {
-  const { t, direction, formatDate, formatNumber } = useI18n();
+  const { t, locale, direction, formatDate, formatNumber } = useI18n();
   // HR-25: موظفو طلب اعتماد الرواتب للمرسل، من دالة الخادم get_payroll_request_rows (تسمح للمرسل والمستلم ومسؤولي الرواتب والتقارير)
   const payrollRequestId = request && request.source === "request" && request.details.workflow === "payroll_approval" ? String(request.requestId ?? "").trim() : "";
   const [payrollRows, setPayrollRows] = useState<PayrollRowsState | null>(null);
@@ -124,7 +127,10 @@ export default function RequestDetailsDialog({ request, onClose }: { request: Re
       <div className="max-h-[90vh] w-full max-w-4xl overflow-auto rounded-xl bg-white shadow-2xl" dir={direction} onClick={(event) => event.stopPropagation()}>
         <div className="flex items-center justify-between border-b px-5 py-4">
           <div>
-            <h2 className="text-lg font-bold text-gray-900">{t("تفاصيل الطلب")}</h2>
+            <h2 className="text-lg font-bold text-gray-900">
+              {t("تفاصيل الطلب")}
+              {request.requestNo ? <span className="ms-2 font-mono text-base text-[#004e89]" dir="ltr">#{request.requestNo}</span> : null}
+            </h2>
             <p className="mt-1 text-sm text-gray-500">{t(request.requestType)} — {request.empName || request.senderName || "—"}</p>
           </div>
           <button onClick={onClose} className="rounded-md p-2 text-gray-500 hover:bg-gray-100" title={t("إغلاق")}><X className="h-5 w-5" /></button>
@@ -153,6 +159,7 @@ export default function RequestDetailsDialog({ request, onClose }: { request: Re
         </div>
 
         <div className="grid gap-3 border-b bg-gray-50 p-5 text-sm sm:grid-cols-2 lg:grid-cols-4">
+          {request.requestNo ? <div><span className="block text-xs text-gray-500">{requestNumberLabel(locale)}</span><strong className="font-mono" dir="ltr">{request.requestNo}</strong></div> : null}
           <div><span className="block text-xs text-gray-500">{t("نوع الطلب")}</span><strong>{t(request.requestType)}</strong></div>
           <div><span className="block text-xs text-gray-500">{t("تاريخ الطلب")}</span><strong>{formatDateTime(request.requestDate)}</strong></div>
           <div><span className="block text-xs text-gray-500">{t("الحالة")}</span><strong>{t(request.status || "معلق")}</strong></div>

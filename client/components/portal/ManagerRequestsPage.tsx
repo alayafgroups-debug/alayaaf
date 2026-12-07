@@ -6,6 +6,7 @@ import { useI18n } from "@/i18n";
 import { hrRequestErrorText } from "@/lib/hrErrors";
 import { readUserSession } from "@/lib/authSession";
 import { isApprovalCancelDetailKey, requestCancelInfo } from "@/lib/approvalCancel";
+import { matchesRequestNumber, requestNumberOf } from "@/lib/requestNumber";
 
 type Props = { onBack: () => void };
 
@@ -56,12 +57,13 @@ export default function ManagerRequestsPage({ onBack }: Props) {
       const [leavesResult, requestsResult] = await Promise.all([
         supabase
           .from("leave_requests")
-          .select("id, emp_name, leave_type, start_date, end_date, days, status, notes, admin_note, signature_data, created_at")
+          // كل الأعمدة: رقم الطلب (HR-31) يظهر بعد تحديث قاعدة البيانات دون أن يتعطل قبله
+          .select("*")
           .eq(column, me)
           .order("created_at", { ascending: false }),
         supabase
           .from("hr_requests")
-          .select("id, emp_name, request_type, start_date, end_date, status, details, admin_note, signature_data, created_at")
+          .select("*")
           .eq(column, me)
           .order("created_at", { ascending: false }),
       ]);
@@ -71,7 +73,7 @@ export default function ManagerRequestsPage({ onBack }: Props) {
         id: `leave-${r.id}`,
         rawId: String(r.id),
         rawTable: "leave_requests",
-        reqNumber: String(r.id).slice(0, 8).toUpperCase(),
+        reqNumber: String(requestNumberOf(r) ?? String(r.id).slice(0, 8).toUpperCase()),
         empName: r.emp_name ?? "—",
         type: `${t("إجازة")} — ${r.leave_type ? t(String(r.leave_type)) : ""}`,
         status: normalizeStatus(r.status),
@@ -95,7 +97,7 @@ export default function ManagerRequestsPage({ onBack }: Props) {
             id: `request-${r.id}`,
             rawId: String(r.id),
             rawTable: "hr_requests" as const,
-            reqNumber: String(r.id).slice(0, 8).toUpperCase(),
+            reqNumber: String(requestNumberOf(r) ?? String(r.id).slice(0, 8).toUpperCase()),
             empName: r.emp_name ?? "—",
             type: r.request_type ? t(String(r.request_type)) : t("طلب"),
             status: normalizeStatus(r.status),
@@ -198,7 +200,7 @@ export default function ManagerRequestsPage({ onBack }: Props) {
   const handleReject = (req: Request) => decide(req, "مرفوض");
 
   const filtered = requests.filter(
-    (r) => !search || r.empName.includes(search) || r.type.includes(search),
+    (r) => !search || r.empName.includes(search) || r.type.includes(search) || matchesRequestNumber(Number(r.reqNumber) || null, search),
   );
 
   const statusColor = (s: string) =>

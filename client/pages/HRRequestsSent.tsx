@@ -8,8 +8,9 @@ import { useI18n } from "@/i18n";
 import { readUserSession } from "@/lib/authSession";
 import { hrRequestErrorText } from "@/lib/hrErrors";
 import RequestDetailsDialog, { loadRecipientNames, type RequestDetailsView } from "@/components/hr/RequestDetailsDialog";
+import { matchesRequestNumber, requestNumberLabel, requestNumberOf, requestNumberText } from "@/lib/requestNumber";
 
-type Request = { id: string; type: string; date: string; status: string; rawStatus: string; notes: string; approver: string; senderDepartment: string; senderName: string; source: "leave" | "request"; view: Omit<RequestDetailsView, "recipientName" | "recipientLoading"> };
+type Request = { id: string; requestNo: number | null; type: string; date: string; status: string; rawStatus: string; notes: string; approver: string; senderDepartment: string; senderName: string; source: "leave" | "request"; view: Omit<RequestDetailsView, "recipientName" | "recipientLoading"> };
 
 const recipientKey = (source: "leave" | "request", id: string) => `${source}:${id}`;
 
@@ -29,7 +30,7 @@ const STATUS_STYLE: Record<string, string> = {
 };
 
 export default function HRRequestsSent() {
-  const { t, direction, formatDate, formatNumber } = useI18n();
+  const { t, locale, direction, formatDate, formatNumber } = useI18n();
   const [items, setItems] = useState<Request[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
@@ -56,12 +57,12 @@ export default function HRRequestsSent() {
       ]);
 
       const leaveRows: Request[] = (leaveRes.data ?? []).map((r: any) => ({
-        id: String(r.id), type: r.leave_type ?? "إجازة",
+        id: String(r.id), requestNo: requestNumberOf(r), type: r.leave_type ?? "إجازة",
         date: r.created_at ?? "",
         status: normalizeStatus(String(r.status ?? "").trim()), rawStatus: String(r.status ?? ""), notes: r.admin_note ?? r.notes ?? "-",
         approver: r.approver_name ?? "-", senderDepartment: "", senderName: r.emp_name ?? "", source: "leave",
         view: {
-          source: "leave", requestType: String(r.leave_type ?? "إجازة"), status: String(r.status ?? ""), requestDate: String(r.created_at ?? ""),
+          source: "leave", requestNo: requestNumberOf(r), requestType: String(r.leave_type ?? "إجازة"), status: String(r.status ?? ""), requestDate: String(r.created_at ?? ""),
           empId: String(r.emp_id ?? ""), empName: String(r.emp_name ?? ""), senderDepartment: "", senderName: String(r.emp_name ?? ""),
           startDate: String(r.start_date ?? ""), endDate: String(r.end_date ?? ""), days: r.days === null || r.days === undefined ? null : Number(r.days),
           notes: String(r.notes ?? ""), adminNote: String(r.admin_note ?? ""), signatureData: String(r.signature_data ?? ""), signedAt: String(r.signed_at ?? ""),
@@ -72,7 +73,7 @@ export default function HRRequestsSent() {
       const reqRows: Request[] = (reqRes.data ?? []).map((r: any) => {
         const details = r.details && typeof r.details === "object" ? r.details as Record<string, unknown> : {};
         return {
-          id: String(r.id), type: r.request_type ?? "طلب",
+          id: String(r.id), requestNo: requestNumberOf(r), type: r.request_type ?? "طلب",
           date: r.created_at ?? "",
           status: normalizeStatus(String(r.status ?? "").trim()),
           rawStatus: String(r.status ?? ""),
@@ -82,7 +83,7 @@ export default function HRRequestsSent() {
           senderName: String(details.sender_name ?? r.emp_name ?? ""),
           source: "request" as const,
           view: {
-            source: "request" as const, requestId: String(r.id), requestType: String(r.request_type ?? "طلب"), status: String(r.status ?? ""), requestDate: String(r.created_at ?? ""),
+            source: "request" as const, requestId: String(r.id), requestNo: requestNumberOf(r), requestType: String(r.request_type ?? "طلب"), status: String(r.status ?? ""), requestDate: String(r.created_at ?? ""),
             empId: String(r.emp_id ?? ""), empName: String(r.emp_name ?? ""), senderDepartment: String(details.sender_department ?? ""),
             senderName: String(details.sender_name ?? r.emp_name ?? ""), startDate: String(r.start_date ?? ""), endDate: String(r.end_date ?? ""), days: null,
             notes: "", adminNote: String(r.admin_note ?? ""), signatureData: String(r.signature_data ?? ""), signedAt: String(r.signed_at ?? ""),
@@ -140,7 +141,7 @@ export default function HRRequestsSent() {
     // الحذف نهائي: يختفي الطلب من عند المستلم، وفي طلب الرواتب ترجع صفوفه قابلة للتعديل وإعادة الإرسال
     const isPayrollRequest = item.source === "request" && item.view.details.workflow === "payroll_approval";
     if (!confirm(t(isPayrollRequest
-      ? "حذف طلب اعتماد الرواتب؟ يُحذف نهائيًا ويختفي من عند المستلم، وترجع رواتب موظفيه قابلة للتعديل وإعادة الإرسال."
+      ? "حذف طلب اعتماد الرواتب؟ يُحذف نهائيًا ويختفي من عند المستلم، وتبقى رواتب موظفيه في الكشف «محفوظ — ليس في طلب معلق» قابلة للتعديل وإعادة الإرسال. موظفوه في طلب معلق آخر يبقون فيه."
       : "حذف هذا الطلب؟ يُحذف نهائيًا ويختفي من عند المستلم كأنه لم يُرسل."))) return;
     const { error } = await supabase.from(item.source === "leave" ? "leave_requests" : "hr_requests").delete().eq("id", item.id).select("id").single();
     if (error) {
@@ -157,7 +158,8 @@ export default function HRRequestsSent() {
 
   const filtered = items.filter((r) => {
     if (filter && r.status !== filter) return false;
-    if (search && !r.type.includes(search) && !approverText(r).includes(search) && !r.senderDepartment.includes(search) && !r.senderName.includes(search)) return false;
+    if (search && !r.type.includes(search) && !approverText(r).includes(search) && !r.senderDepartment.includes(search) && !r.senderName.includes(search)
+      && !matchesRequestNumber(r.requestNo, search)) return false;
     return true;
   });
 
@@ -189,7 +191,7 @@ export default function HRRequestsSent() {
           <div className="px-4 py-3 border-b border-gray-100 flex items-center gap-3 flex-wrap">
             <div className="relative flex-1 min-w-[200px]">
               <Search className="absolute right-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400 pointer-events-none" />
-              <input type="text" placeholder={t("بحث...")} value={search} onChange={(e) => setSearch(e.target.value)}
+              <input type="text" placeholder={t("بحث بنوع الطلب أو رقمه...")} value={search} onChange={(e) => setSearch(e.target.value)}
                 className="w-full pr-9 pl-3 py-2 border border-gray-200 rounded-lg text-sm focus:ring-2 focus:ring-blue-400 outline-none" />
             </div>
             <select value={filter} onChange={(e) => setFilter(e.target.value)}
@@ -205,6 +207,7 @@ export default function HRRequestsSent() {
             <table className="w-full text-sm" dir={direction}>
               <thead>
                 <tr className="bg-gray-50 border-b border-gray-100">
+                  <th className="whitespace-nowrap px-4 py-3 text-start font-semibold text-gray-700">{requestNumberLabel(locale)}</th>
                   <th className="px-4 py-3 text-start font-semibold text-gray-700">{t("إجراءات")}</th>
                   <th className="px-4 py-3 text-start font-semibold text-gray-700">{t("الحالة")}</th>
                   <th className="px-4 py-3 text-start font-semibold text-gray-700">{t("المرسل (القسم أو الموظف)")}</th>
@@ -216,11 +219,12 @@ export default function HRRequestsSent() {
               </thead>
               <tbody>
                 {loading ? (
-                  <tr><td colSpan={7} className="py-12 text-center text-gray-400">{t("جاري التحميل...")}</td></tr>
+                  <tr><td colSpan={8} className="py-12 text-center text-gray-400">{t("جاري التحميل...")}</td></tr>
                 ) : filtered.length === 0 ? (
-                  <tr><td colSpan={7} className="py-12 text-center text-gray-400">{t("لا توجد طلبات مرسلة")}</td></tr>
+                  <tr><td colSpan={8} className="py-12 text-center text-gray-400">{t("لا توجد طلبات مرسلة")}</td></tr>
                 ) : filtered.map((r) => (
-                  <tr key={r.id} className="border-b border-gray-50 hover:bg-gray-50/60">
+                  <tr key={`${r.source}:${r.id}`} className="border-b border-gray-50 hover:bg-gray-50/60">
+                    <td className="px-4 py-3 font-mono font-semibold text-gray-800"><bdi dir="ltr">{requestNumberText(r.requestNo)}</bdi></td>
                     <td className="px-4 py-3">
                       <div className="flex items-center gap-1">
                         <button onClick={() => setDetail(r)} className="p-1.5 text-blue-600 hover:bg-blue-50 rounded-lg" title={t("معاينة الإجراءات")}><Eye className="h-4 w-4" /></button>

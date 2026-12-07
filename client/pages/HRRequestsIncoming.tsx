@@ -15,8 +15,11 @@ import { daysInclusive } from "@/lib/hrDates";
 import { requestFormSchemas } from "@/components/hr/formSchemas";
 import ApprovalCancelInfo from "@/components/hr/ApprovalCancelInfo";
 import { cancellablePayrollCodes, detailCodes, isApprovalCancelDetailKey } from "@/lib/approvalCancel";
+import { matchesRequestNumber, requestNumberLabel, requestNumberOf, requestNumberText } from "@/lib/requestNumber";
 
 type RequestRow = {
+  /** رقم الطلب التسلسلي (HR-31) */
+  requestNo: number | null;
   id: string; requestDate: string; empId: string; empName: string;
   moveType: string; requestType: string; status: string; lastUpdate: string;
   adminNote: string; signatureData: string; signedAt: string; source: "leave" | "request";
@@ -70,7 +73,7 @@ const requestDetailEntries = (requestType: string, details: Record<string, unkno
 };
 
 export default function HRRequestsIncoming() {
-  const { t, direction, formatDate, formatNumber } = useI18n();
+  const { t, locale, direction, formatDate, formatNumber } = useI18n();
   const [items, setItems] = useState<RequestRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
@@ -119,6 +122,7 @@ export default function HRRequestsIncoming() {
       if (leaveRes.error || reqRes.error) throw leaveRes.error ?? reqRes.error;
 
       const leaveRows: RequestRow[] = (leaveRes.data ?? []).map((r: any) => ({
+        requestNo: requestNumberOf(r),
         id: String(r.id), requestDate: r.created_at ?? "",
         empId: r.emp_id ?? "", empName: r.emp_name ?? "",
         moveType: "طلب إجازة", requestType: r.leave_type ?? "",
@@ -134,6 +138,7 @@ export default function HRRequestsIncoming() {
       const reqRows: RequestRow[] = (reqRes.data ?? []).map((r: any) => {
         const details = r.details && typeof r.details === "object" ? r.details as Record<string, unknown> : {};
         return {
+          requestNo: requestNumberOf(r),
           id: String(r.id), requestDate: r.created_at ?? "",
           empId: r.emp_id ?? "", empName: r.emp_name ?? "",
           moveType: "طلب", requestType: r.request_type ?? "",
@@ -486,7 +491,7 @@ export default function HRRequestsIncoming() {
     setCancelSelection(cancellablePayrollCodes(loaded, done));
   };
 
-  const filtered = items.filter((i) => !search || i.empName.includes(search) || i.empId.includes(search));
+  const filtered = items.filter((i) => !search || i.empName.includes(search) || i.empId.includes(search) || matchesRequestNumber(i.requestNo, search));
   const formatRequestDate = (value: string) => value ? formatDate(value, { dateStyle: "medium" }) : "—";
   const searchIconPosition = direction === "rtl" ? "right-3" : "left-3";
   const searchInputPadding = direction === "rtl" ? "pr-9" : "pl-9";
@@ -502,7 +507,7 @@ export default function HRRequestsIncoming() {
           <div className="p-4 border-b flex justify-between items-center">
             <div className="relative w-72">
               <Search className={`absolute ${searchIconPosition} top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400`} />
-              <Input placeholder={t("بحث بالاسم أو الرقم...")} value={search} onChange={(e) => setSearch(e.target.value)} className={searchInputPadding} />
+              <Input placeholder={t("بحث بالاسم أو الرقم الوظيفي أو رقم الطلب...")} value={search} onChange={(e) => setSearch(e.target.value)} className={searchInputPadding} />
             </div>
             <span className="text-sm text-gray-500">{formatNumber(filtered.length)} {t("طلب")}</span>
           </div>
@@ -510,6 +515,7 @@ export default function HRRequestsIncoming() {
             <table className="w-full text-sm text-start" dir={direction}>
               <thead className="bg-[#004e89] text-white">
                 <tr>
+                  <th className="whitespace-nowrap py-3 px-4 font-medium">{requestNumberLabel(locale)}</th>
                   <th className="py-3 px-4 font-medium">{t("تاريخ الطلب")}</th>
                   <th className="py-3 px-4 font-medium">{t("المرسل (القسم أو الموظف)")}</th>
                   <th className="py-3 px-4 font-medium">{t("نوع الحركة")}</th>
@@ -522,11 +528,12 @@ export default function HRRequestsIncoming() {
               </thead>
               <tbody className="divide-y bg-white">
                 {loading ? (
-                  <tr><td colSpan={8} className="text-center py-8 text-gray-400">{t("جاري التحميل...")}</td></tr>
+                  <tr><td colSpan={9} className="text-center py-8 text-gray-400">{t("جاري التحميل...")}</td></tr>
                 ) : filtered.length === 0 ? (
-                  <tr><td colSpan={8} className="text-center py-8 text-gray-400">{t("لا توجد طلبات واردة")}</td></tr>
+                  <tr><td colSpan={9} className="text-center py-8 text-gray-400">{t("لا توجد طلبات واردة")}</td></tr>
                 ) : filtered.map((row) => (
-                  <tr key={row.id} className="hover:bg-gray-50/50">
+                  <tr key={`${row.source}:${row.id}`} className="hover:bg-gray-50/50">
+                    <td className="py-3 px-4 font-mono font-semibold"><bdi dir="ltr">{requestNumberText(row.requestNo)}</bdi></td>
                     <td className="py-3 px-4">{formatRequestDate(row.requestDate)}</td>
                     <td className="py-3 px-4 font-medium">
                       <div>{row.senderDepartment || row.senderName}</div>
@@ -595,7 +602,10 @@ export default function HRRequestsIncoming() {
             <div className="max-h-[90vh] w-full max-w-5xl overflow-auto rounded-xl bg-white shadow-2xl" onClick={(event) => event.stopPropagation()}>
               <div className="flex items-center justify-between border-b px-5 py-4">
                 <div>
-                  <h2 className="text-lg font-bold text-gray-900">{t("تفاصيل الطلب")}</h2>
+                  <h2 className="text-lg font-bold text-gray-900">
+                    {t("تفاصيل الطلب")}
+                    {detailRequest.requestNo ? <span className="ms-2 font-mono text-base text-[#004e89]" dir="ltr">#{detailRequest.requestNo}</span> : null}
+                  </h2>
                   <p className="mt-1 text-sm text-gray-500">{t(detailRequest.requestType)} — {detailRequest.senderDepartment || detailRequest.senderName}</p>
                 </div>
                 <button onClick={() => setDetailRequest(null)} className="rounded-md p-2 text-gray-500 hover:bg-gray-100" title={t("إغلاق")}><X className="h-5 w-5" /></button>

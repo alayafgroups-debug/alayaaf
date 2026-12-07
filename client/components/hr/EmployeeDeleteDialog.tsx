@@ -6,11 +6,16 @@ import { toast } from "@/hooks/use-toast";
 import { useI18n } from "@/i18n";
 import { isEmployeeActive } from "@/lib/employeeStatus";
 import { setEmployeeLoginState } from "@/components/hr/employeeActions";
+import { requestNumberOf } from "@/lib/requestNumber";
 
 export type DeletableEmployee = { id: string; empId: string; name: string; email: string; status: string };
 
 type PlanRow = { id: string; emp_id: string; name: string; reason?: string; shared_email?: boolean };
 type Plan = { deleted: PlanRow[]; skipped: PlanRow[] };
+/** طلب اعتماد رواتب معلق يمنع حذف موظف (HR-31): رقمه وشهره ومرسله */
+type PendingPayrollRequest = { requestNo: number | null; period: string; sender: string };
+// كدالة الخادم request_status_is_pending (بعد حذف المسافات)
+const PENDING_REQUEST_STATUSES = ["", "معلق", "معلقة", "pending"];
 
 const CONFIRM_WORD = "حذف";
 // الحذف الفعلي على دفعات صغيرة: كل دفعة طلب مستقل في حدود وقت الخادم
@@ -25,7 +30,7 @@ const SKIP_REASONS: Record<string, string> = {
   POSTED_PAYROLL: "له رواتب مرحّلة محاسبيًا أو مدفوعة",
   DECIDED_PAYROLL: "له رواتب معتمدة أو موقوفة (قرار رواتب)؛ لا تُحذف من ملفات الموظفين",
   OPEN_ADVANCE: "عليه سلفة معتمدة لم تُسدَّد بالكامل",
-  PAYROLL_PENDING_APPROVAL: "له رواتب في طلب اعتماد معلق؛ ارفض الطلب أولًا",
+  PAYROLL_PENDING_APPROVAL: "له رواتب في طلب اعتماد معلق؛ احذف الطلب من «الطلبات المرسلة» (مرسله) أو يرفضه المعتمد أولًا",
   NOT_FOUND: "غير موجود (ربما حُذف)",
   LOGIN_NOT_STOPPED: "تعذر إيقاف حساب دخوله أولًا",
   FLEET_DRIVER: "مسجّل سائقًا في الأسطول؛ احذف سجل السائق أو انقله أولًا",
@@ -68,6 +73,8 @@ export default function EmployeeDeleteDialog({
   const [running, setRunning] = useState(false);
   const [progress, setProgress] = useState("");
   const [result, setResult] = useState<Plan | null>(null);
+  // الطلبات المعلقة التي تمنع حذف كل موظف (برقمه الوظيفي)، لمن يرى الطلبات
+  const [pendingRequests, setPendingRequests] = useState<Map<string, PendingPayrollRequest[]>>(new Map());
 
   useEffect(() => {
     if (!open) return;
@@ -93,6 +100,35 @@ export default function EmployeeDeleteDialog({
       }
       const body = (data ?? {}) as Partial<Plan>;
       setPlan({ deleted: body.deleted ?? [], skipped: body.skipped ?? [] });
+      const blocked = new Set((body.skipped ?? []).filter((row) => row.reason === "PAYROLL_PENDING_APPROVAL").map((row) => String(row.emp_id ?? "").trim()).filter(Boolean));
+      setPendingRequests(new Map());
+      if (blocked.size) {
+        const { data: requests } = await supabase
+          .from("hr_requests")
+          .select("*")
+          .eq("request_type", "اعتماد رواتب الموظفين")
+          .contains("details", { workflow: "payroll_approval" });
+        if (cancelled) return;
+        const map = new Map<string, PendingPayrollRequest[]>();
+        ((requests ?? []) as Record<string, unknown>[]).forEach((request) => {
+          if (!PENDING_REQUEST_STATUSES.includes(String(request.status ?? "").trim())) return;
+          const details = (request.details && typeof request.details === "object" ? request.details : {}) as Record<string, unknown>;
+          const codes = new Set<string>();
+          ["employee_ids", "active_employee_ids", "stopped_employee_ids"].forEach((key) => {
+            const list = details[key];
+            if (Array.isArray(list)) list.forEach((code) => codes.add(String(code ?? "").trim()));
+          });
+          codes.forEach((code) => {
+            if (!blocked.has(code)) return;
+            map.set(code, [...(map.get(code) ?? []), {
+              requestNo: requestNumberOf(request),
+              period: String(details.payroll_period ?? ""),
+              sender: String(details.sender_name ?? ""),
+            }]);
+          });
+        });
+        setPendingRequests(map);
+      }
     })();
     return () => { cancelled = true; };
   }, [open, employees]);
@@ -174,6 +210,13 @@ export default function EmployeeDeleteDialog({
           <span className="font-semibold">{row.name || byId.get(row.id)?.name || row.id}</span>
           {row.emp_id ? <span className="font-mono"> ({row.emp_id})</span> : null}
           {" — "}{t(skipReasonText(row.reason ?? ""))}
+          {row.reason === "PAYROLL_PENDING_APPROVAL" && (pendingRequests.get(String(row.emp_id ?? "").trim()) ?? []).map((request, index) => (
+            <span key={index} className="mt-0.5 block text-amber-800">
+              {t("طلب الاعتماد")}{request.requestNo ? <>{" "}<bdi dir="ltr" className="font-mono">#{request.requestNo}</bdi></> : null}
+              {request.period ? <> — {t("شهر")} <bdi dir="ltr">{request.period}</bdi></> : null}
+              {request.sender ? <> — {t("أرسله")}: {request.sender}</> : null}
+            </span>
+          ))}
         </li>
       ))}
     </ul>

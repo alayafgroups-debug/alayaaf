@@ -19,6 +19,7 @@ import { syncOvertimeAmounts } from "@/lib/overtimeRecalc";
 import PayrollApprovalDialog from "@/components/hr/PayrollApprovalDialog";
 import PayrollFreshnessNotice from "@/components/hr/PayrollFreshnessNotice";
 import { freshnessErrorText, savedPayrollFreshness, type PayrollFreshness } from "@/lib/payrollFreshness";
+import { requestNumberOf } from "@/lib/requestNumber";
 
 type EmpLite = {
   id: string;
@@ -58,26 +59,54 @@ const monthNames: Record<string, string> = {
 };
 
 // حالة صفوف الرواتب المحفوظة للفترة (طلب الاعتماد/الاعتماد/الترحيل) — للعرض فقط
-type SavedPayrollKind = "approved" | "posted" | "pending" | "stopped" | "other";
-type SavedPayrollRow = { empId: string; status: string; kind: SavedPayrollKind };
-const SAVED_KIND_ORDER: SavedPayrollKind[] = ["approved", "posted", "pending", "stopped", "other"];
+// الصف «معلق» نوعان (HR-31): في طلب اعتماد معلق (بانتظار الاعتماد ورقم الطلب)، أو ليس في طلب معلق (طلبه حُذف أو لم يُرسل
+// أو قُرّر بغير اعتماده)؛ والموقوف في طلب معلق «موقوف — بانتظار الاعتماد». إن تعذرت قراءة الطلبات تبقى الحالات كما كانت
+type SavedPayrollKind = "approved" | "posted" | "awaiting" | "draft" | "pending" | "stoppedAwaiting" | "stopped" | "other";
+type SavedPayrollRow = { empId: string; status: string; kind: SavedPayrollKind; requestNo?: number | null };
+const SAVED_KIND_ORDER: SavedPayrollKind[] = ["approved", "posted", "awaiting", "draft", "pending", "stoppedAwaiting", "stopped", "other"];
 // «معتمد» وحدها تُترجم Approver في القاموس، فنستخدم وصفًا أدق: المرحّل له خانته المستقلة
 const SAVED_KIND_LABEL: Record<SavedPayrollKind, string> = {
   approved: "معتمد (غير مرحّل)",
   posted: "مرحّل",
+  awaiting: "بانتظار الاعتماد",
+  draft: "محفوظ — ليس في طلب معلق",
   pending: "معلق",
+  stoppedAwaiting: "موقوف — بانتظار الاعتماد",
   stopped: "موقوف",
   other: "أخرى",
 };
 const SAVED_KIND_STYLE: Record<SavedPayrollKind, string> = {
   approved: "bg-green-100 text-green-700",
   posted: "bg-blue-100 text-blue-700",
+  awaiting: "bg-yellow-100 text-yellow-700",
+  draft: "bg-gray-100 text-gray-600",
   pending: "bg-yellow-100 text-yellow-700",
+  stoppedAwaiting: "bg-amber-100 text-amber-800",
   stopped: "bg-slate-200 text-slate-700",
   other: "bg-red-100 text-red-700",
 };
 // عند تعدد صفوف الموظف في الشهر تُعرض الحالة الأبعد في دورة الاعتماد
-const SAVED_KIND_RANK: Record<SavedPayrollKind, number> = { posted: 5, approved: 4, stopped: 3, pending: 2, other: 1 };
+const SAVED_KIND_RANK: Record<SavedPayrollKind, number> = { posted: 5, approved: 4, stoppedAwaiting: 3, stopped: 3, awaiting: 2, pending: 2, draft: 2, other: 1 };
+const PENDING_REQUEST_STATUSES = ["", "معلق", "معلقة", "pending"];
+/** موظفو طلبات اعتماد الشهر المعلقة ← رقم الطلب؛ null إن تعذرت القراءة */
+const loadPendingPayrollRequests = async (period: string): Promise<Map<string, number | null> | null> => {
+  const { data, error } = await supabase
+    .from("hr_requests")
+    .select("*")
+    .eq("request_type", "اعتماد رواتب الموظفين")
+    .contains("details", { workflow: "payroll_approval", payroll_period: period });
+  if (error) return null;
+  const map = new Map<string, number | null>();
+  ((data ?? []) as Record<string, unknown>[]).forEach((request) => {
+    if (!PENDING_REQUEST_STATUSES.includes(String(request.status ?? "").trim())) return;
+    const details = (request.details && typeof request.details === "object" ? request.details : {}) as Record<string, unknown>;
+    ["employee_ids", "active_employee_ids", "stopped_employee_ids"].forEach((key) => {
+      const list = details[key];
+      if (Array.isArray(list)) list.forEach((code) => { const value = String(code ?? "").trim(); if (value && !map.has(value)) map.set(value, requestNumberOf(request)); });
+    });
+  });
+  return map;
+};
 const savedPayrollKind = (status: string, accountingStatus: string): SavedPayrollKind => {
   if (accountingStatus === "posted") return "posted";
   const value = status.trim();
@@ -227,13 +256,21 @@ export default function HRPayrollStatement() {
     setSavedRows(null);
     if (approvalSubmitting) return;
     let active = true;
-    fetchAllRows<Record<string, unknown>>((from, to) =>
-      supabase.from("payroll").select("emp_id, status, accounting_status").eq("month", period).order("id").range(from, to))
-      .then((rows) => {
+    Promise.all([
+      fetchAllRows<Record<string, unknown>>((from, to) =>
+        supabase.from("payroll").select("emp_id, status, accounting_status").eq("month", period).order("id").range(from, to)),
+      loadPendingPayrollRequests(period).catch(() => null),
+    ])
+      .then(([rows, pendingRequests]) => {
         if (!active) return;
         setSavedRows(rows.map((row) => {
           const status = String(row.status ?? "");
-          return { empId: String(row.emp_id ?? "").trim(), status, kind: savedPayrollKind(status, String(row.accounting_status ?? "")) };
+          const empId = String(row.emp_id ?? "").trim();
+          let kind = savedPayrollKind(status, String(row.accounting_status ?? ""));
+          if (kind === "pending" && pendingRequests) kind = pendingRequests.has(empId) ? "awaiting" : "draft";
+          if (kind === "stopped" && pendingRequests?.has(empId)) kind = "stoppedAwaiting";
+          const inRequest = kind === "awaiting" || kind === "stoppedAwaiting";
+          return { empId, status, kind, requestNo: inRequest ? pendingRequests?.get(empId) ?? null : null };
         }));
       })
       .catch(() => { if (active) setSavedRows(null); });
@@ -241,7 +278,7 @@ export default function HRPayrollStatement() {
   }, [period, approvalSubmitting]);
 
   const savedCounts = useMemo(() => {
-    const counts: Record<SavedPayrollKind, number> = { approved: 0, posted: 0, pending: 0, stopped: 0, other: 0 };
+    const counts: Record<SavedPayrollKind, number> = { approved: 0, posted: 0, awaiting: 0, draft: 0, pending: 0, stoppedAwaiting: 0, stopped: 0, other: 0 };
     (savedRows ?? []).forEach((row) => { counts[row.kind] += 1; });
     return counts;
   }, [savedRows]);
@@ -691,6 +728,7 @@ export default function HRPayrollStatement() {
                             return (
                               <span className={`ms-2 inline-block rounded px-1.5 py-0.5 text-[10px] font-medium ${SAVED_KIND_STYLE[saved.kind]}`} title={t("حالة الراتب المحفوظ لهذه الفترة")}>
                                 {saved.kind === "other" && saved.status.trim() ? t(saved.status.trim()) : t(SAVED_KIND_LABEL[saved.kind])}
+                                {(saved.kind === "awaiting" || saved.kind === "stoppedAwaiting") && saved.requestNo ? <>{" "}<bdi dir="ltr">#{saved.requestNo}</bdi></> : null}
                               </span>
                             );
                           })()}

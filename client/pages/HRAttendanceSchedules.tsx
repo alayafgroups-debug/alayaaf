@@ -260,7 +260,22 @@ export default function HRAttendanceSchedules() {
     }
     const payload = buildPayload(form);
     const wasEditing = Boolean(editingId);
+    // HR-32: ساعات الجدول هي مقام قيمة ساعة الإضافي؛ تغييرها يُعيد حساب إضافي موظفيه تلقائيًا فيُنبَّه المستخدم قبل الحفظ
+    const before = editingId ? items.find((item) => item.id === editingId) ?? null : null;
+    const afterMinutes = form.type === FLEXIBLE_SCHEDULE_TYPE ? flexibleMinutesOf(form) : computeDailyMinutes(payload.periods, payload.break_minutes);
     setSaving(true);
+    if (before && afterMinutes !== before.dailyMinutes) {
+      // عدد حديث وقت الحفظ (العدد المحمّل مع الصفحة قد يكون قديمًا أو فشل تحميله)
+      const { count, error: countError } = await supabase.from("employees").select("id", { count: "exact", head: true }).eq("work_schedule", before.name);
+      const beforeLinked = countError ? linkedCount(before.name) : count ?? 0;
+      if (beforeLinked > 0) {
+        const message = `${t("تغيير ساعات الدوام من")} ${formatHM(before.dailyMinutes)} ${t("إلى")} ${formatHM(afterMinutes)} ${t("يغيّر قيمة ساعة الإضافي (الأساسي ÷ 30 ÷ ساعات الدوام × 1.5) لـ")} ${formatNumber(beforeLinked)} ${t("موظف على هذا الجدول، ويُعاد حساب إضافيهم المسجَّل في الأشهر غير المقفلة تلقائيًا. هل تريد المتابعة؟")}`;
+        if (!window.confirm(message)) {
+          setSaving(false);
+          return;
+        }
+      }
+    }
     try {
       if (editingId) {
         const { data, error } = await supabase.from("attendance_schedules").update(payload).eq("id", editingId).select("id");

@@ -31,6 +31,11 @@ const MISSING_TABLE_CODES = ["42P01", "PGRST205"];
 const fieldClass = "w-full rounded-md border border-gray-300 bg-white px-3 py-1.5 text-sm focus:border-blue-400 focus:outline-none";
 const labelClass = "space-y-1 text-xs font-medium text-slate-600";
 const isMonth = (value: string) => /^\d{4}-(0[1-9]|1[0-2])$/.test(value);
+/** الشهر السابق لـ YYYY-MM */
+const previousMonthOf = (month: string) => {
+  const [year, value] = month.split("-").map(Number);
+  return value === 1 ? `${year - 1}-12` : `${year}-${String(value - 1).padStart(2, "0")}`;
+};
 
 export default function EmployeePrivilegesPanel({ employeeId, canManage, isOwn, active, onCountChange }: {
   employeeId: string;
@@ -52,6 +57,11 @@ export default function EmployeePrivilegesPanel({ employeeId, canManage, isOwn, 
   const [unavailable, setUnavailable] = useState(false);
   const loadSeq = useRef(0);
   const currentMonth = riyadhMonth();
+  const previousMonth = previousMonthOf(currentMonth);
+  // اسم شهر الراتب بلغة الواجهة وأرقام إنجليزية وتقويم ميلادي (نوفمبر 2026)
+  const monthName = (month: string) => (isMonth(month)
+    ? new Intl.DateTimeFormat(locale === "en" ? "en-GB" : "ar-SA-u-ca-gregory-nu-latn", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${month}-01T00:00:00Z`))
+    : month);
   const money = (value: number) => `${formatNumber(value, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${t("ر.س")}`;
 
   const load = async () => {
@@ -109,7 +119,8 @@ export default function EmployeePrivilegesPanel({ employeeId, canManage, isOwn, 
   };
 
   const openNew = () => {
-    setDraft({ id: "", type: "", amount: "", startMonth: currentMonth, endMonth: currentMonth, continuing: false, notes: "" });
+    // لا شهر افتراضي (HR-32): رواتب الشهر تُعدّ غالبًا بعد انتهائه، فيُختار شهر الراتب صراحة (السابق أو الحالي أو غيرهما)
+    setDraft({ id: "", type: "", amount: "", startMonth: "", endMonth: "", continuing: false, notes: "" });
     setError(""); setMessage("");
   };
   const openEdit = (row: PrivilegeRow) => {
@@ -121,6 +132,8 @@ export default function EmployeePrivilegesPanel({ employeeId, canManage, isOwn, 
     if (!draft) return;
     const follow = !draft.endMonth || draft.endMonth === draft.startMonth || draft.endMonth < value;
     setDraft({ ...draft, startMonth: value, endMonth: follow ? value : draft.endMonth });
+    // اختيار الشهر يُخفي تنبيه «اختر شهر الراتب» السابق
+    if (isMonth(value)) setError((current) => (current === t("اختر شهر الراتب الذي يُضاف إليه الامتياز (شهر البداية)") ? "" : current));
   };
 
   const save = async () => {
@@ -128,7 +141,7 @@ export default function EmployeePrivilegesPanel({ employeeId, canManage, isOwn, 
     const amount = Math.round(Number(draft.amount) * 100) / 100;
     if (!draft.type.trim() || draft.type.trim().length > 100) { setError(t("اختر نوع الامتياز")); return; }
     if (!(amount > 0) || amount > MAX_AMOUNT) { setError(t("أدخل قيمة امتياز أكبر من صفر")); return; }
-    if (!isMonth(draft.startMonth)) { setError(t("اختر شهر البداية")); return; }
+    if (!isMonth(draft.startMonth)) { setError(t("اختر شهر الراتب الذي يُضاف إليه الامتياز (شهر البداية)")); return; }
     if (!draft.continuing && !isMonth(draft.endMonth)) { setError(t("اختر شهر الانتهاء، أو حدّد «مستمر»")); return; }
     if (!draft.continuing && draft.endMonth < draft.startMonth) { setError(t("شهر الانتهاء لا يسبق شهر البداية")); return; }
     setBusy(true); setError(""); setMessage("");
@@ -201,10 +214,18 @@ export default function EmployeePrivilegesPanel({ employeeId, canManage, isOwn, 
               <span className="block">{t("قيمة الامتياز")}</span>
               <input type="number" min="0" max={MAX_AMOUNT} step="0.01" dir="ltr" value={draft.amount} onChange={(event) => setDraft({ ...draft, amount: event.target.value })} className={fieldClass} />
             </label>
-            <label className={labelClass}>
-              <span className="block">{t("شهر البداية")}</span>
-              <input type="month" dir="ltr" value={draft.startMonth} onChange={(event) => changeStart(event.target.value)} className={fieldClass} />
-            </label>
+            <div className={labelClass}>
+              <span className="block">{t("شهر البداية")} <span className="font-normal text-slate-500">({t("شهر الراتب")})</span></span>
+              <input type="month" dir="ltr" aria-label={t("شهر البداية")} value={draft.startMonth} onChange={(event) => changeStart(event.target.value)} className={fieldClass} />
+              <div className="flex flex-wrap gap-1 pt-1">
+                {[previousMonth, currentMonth].map((month) => (
+                  <button key={month} type="button" data-readonly-exempt onClick={() => changeStart(month)}
+                    className={`rounded-full border px-2 py-0.5 text-[11px] font-normal ${draft.startMonth === month ? "border-[#004e89] bg-[#004e89] text-white" : "border-gray-300 bg-white text-slate-600 hover:bg-gray-50"}`}>
+                    {monthName(month)}
+                  </button>
+                ))}
+              </div>
+            </div>
             <div className={labelClass}>
               <span className="block">{t("شهر الانتهاء")}</span>
               <input type="month" dir="ltr" aria-label={t("شهر الانتهاء")} value={draft.continuing ? "" : draft.endMonth} min={draft.startMonth || undefined} disabled={draft.continuing}
@@ -214,6 +235,16 @@ export default function EmployeePrivilegesPanel({ employeeId, canManage, isOwn, 
                 {t("مستمر حتى إيقافه")}
               </label>
             </div>
+            {/* التوضيح يظهر فقط حين تكون الأشهر صحيحة للحفظ (لا يناقض رسالة التحقق) */}
+            {isMonth(draft.startMonth) && (draft.continuing || (isMonth(draft.endMonth) && draft.endMonth >= draft.startMonth)) && (
+              <p className="rounded-md bg-emerald-50 px-2 py-1 text-xs font-semibold text-emerald-800 sm:col-span-2 lg:col-span-4">
+                {draft.continuing
+                  ? `${t("يُضاف إلى راتب")} ${monthName(draft.startMonth)} ${t("وكل شهر بعده حتى إيقافه")}`
+                  : draft.endMonth === draft.startMonth
+                    ? `${t("يُضاف إلى راتب")} ${monthName(draft.startMonth)} ${t("فقط")}`
+                    : `${t("يُضاف إلى راتب كل شهر من")} ${monthName(draft.startMonth)} ${t("إلى")} ${monthName(draft.endMonth)}`}
+              </p>
+            )}
             <label className={`${labelClass} sm:col-span-2 lg:col-span-3`}>
               <span className="block">{t("ملاحظات")}</span>
               <input value={draft.notes} maxLength={500} onChange={(event) => setDraft({ ...draft, notes: event.target.value })} className={fieldClass} />

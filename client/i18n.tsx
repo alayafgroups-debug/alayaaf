@@ -6407,6 +6407,20 @@ Object.assign(translations, {
   "له رواتب في طلب اعتماد معلق؛ احذف الطلب من «الطلبات المرسلة» (مرسله) أو يرفضه المعتمد أولًا": "Has payroll in a pending approval request; its sender deletes it from “Sent requests” or the approver rejects it first",
 });
 
+// HR-32: رقم الهوية في التقرير الشامل، وشهر راتب الامتياز صريحًا
+Object.assign(translations, {
+  "شهر الراتب": "Payroll month",
+  "اختر شهر الراتب الذي يُضاف إليه الامتياز (شهر البداية)": "Choose the payroll month the privilege is added to (start month)",
+  "يُضاف إلى راتب": "Added to the payroll of",
+  "وكل شهر بعده حتى إيقافه": "and every month after it until stopped",
+  "فقط": "only",
+  "تغيير ساعات الدوام من": "Changing the daily hours from",
+  "يغيّر قيمة ساعة الإضافي (الأساسي ÷ 30 ÷ ساعات الدوام × 1.5) لـ": "changes the overtime hourly rate (basic ÷ 30 ÷ daily hours × 1.5) for",
+  "موظف على هذا الجدول، ويُعاد حساب إضافيهم المسجَّل في الأشهر غير المقفلة تلقائيًا. هل تريد المتابعة؟": "employee(s) on this schedule, and their recorded overtime in unlocked months is recalculated automatically. Continue?",
+  "يُضاف إلى راتب كل شهر من": "Added to the payroll of every month from",
+  "رواتب الموظف لشهر في فترة الامتياز معتمدة أو مرحّلة أو موقوفة الصرف أو داخل طلب اعتماد معلق؛ لا يُضاف فيه امتياز ولا يُغيَّر مبلغه أو نوعه ولا يُحذف. إن كان الشهر في طلب اعتماد معلق: احذف الطلب من «الطلبات المرسلة» (مرسله) أو يرفضه المعتمد، ثم أضف الامتياز وأعد حساب الكشف وإرساله. لإيقاف امتياز مستمر عدّل شهر الانتهاء": "The employee's payroll for a month in the privilege period is approved, posted, payment-held or in a pending approval request; a privilege cannot be added there, nor its amount or type changed, nor deleted. If the month is in a pending approval request: its sender deletes the request from “Sent requests” or the approver rejects it, then add the privilege and recalculate and resend the statement. To stop an ongoing privilege, edit its end month",
+});
+
 export function useI18n() {
   const value = useContext(I18nContext);
   if (!value) throw new Error("useI18n must be used inside I18nProvider");

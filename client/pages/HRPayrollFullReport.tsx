@@ -15,6 +15,7 @@ import PayrollApprovalDialog from "@/components/hr/PayrollApprovalDialog";
 import PayrollFreshnessNotice from "@/components/hr/PayrollFreshnessNotice";
 import { freshnessErrorText, savedPayrollFreshness, type PayrollFreshness } from "@/lib/payrollFreshness";
 import { isMissingColumnError } from "@/lib/advances";
+import { toLatinDigits } from "@/lib/latinDigitsInput";
 import { UNSPECIFIED_PAYMENT_METHOD, paymentMethodOf, paymentMethodRank } from "@/lib/salaryPaymentMethods";
 import { PRINT_BRAND_CSS, printBrandHeaderHtml } from "@/lib/printBranding";
 import { METHOD_STATEMENT_COLORS as METHOD_PRINT_COLORS, NO_SIGNATURE_METHODS, UNSPECIFIED_STATEMENT_COLORS as UNSPECIFIED_PRINT_COLORS, downloadWorkbook, writeStatementSheet } from "@/lib/statementTheme";
@@ -35,6 +36,8 @@ const columns: PayrollColumn[] = [
   { key: "index", label: "معرف", group: "بيانات الموظف", width: 8 },
   { key: "name", label: "الاسم", group: "بيانات الموظف", width: 22 },
   { key: "empId", label: "الرقم الوظيفي", group: "بيانات الموظف", width: 14 },
+  // رقم الهوية/الإقامة من ملف الموظف (HR-32)، مخفي حتى يُختار من «إظهار/إخفاء الأعمدة»
+  { key: "nationalId", label: "رقم الهوية", group: "بيانات الموظف", width: 16, defaultVisible: false },
   { key: "paymentMethod", label: "طريقة صرف الراتب", group: "معلومات عن البنك", width: 16 },
   { key: "bankName", label: "اسم البنك", group: "معلومات عن البنك", width: 18 },
   { key: "bankBranch", label: "اسم الفرع", group: "معلومات عن البنك", width: 16 },
@@ -92,7 +95,7 @@ const loadVisibility = (): Record<string, boolean> => {
 // ألوان أقسام طرق الصرف في الطباعة كنموذج سمارت (مشتركة مع Excel في statementTheme)؛ مدد والتحويل البنكي لا توقيع فيهما فيُكتب اسم الطريقة في عمود التوقيع
 const escapePrintHtml = (value: unknown) => String(value ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
-const REPORT_EMPLOYEE_COLUMNS = "id, emp_id, name, first_name, job_title, work_time, work_schedule, bank_name, bank_branch, bank_account, iban, branch_id, department_id, section_id, attendance_location_id";
+const REPORT_EMPLOYEE_COLUMNS = "id, emp_id, name, first_name, national_id, job_title, work_time, work_schedule, bank_name, bank_branch, bank_account, iban, branch_id, department_id, section_id, attendance_location_id";
 // طريقة صرف الراتب (HR-17) إن أُضيف عمودها؛ وإلا يُحمَّل الكشف بدونها ولا يُقسَّم
 const loadReportEmployees = async (ids: string[]) => {
   const withMethod = await supabase.from("employees").select(`${REPORT_EMPLOYEE_COLUMNS}, salary_payment_method`).in("id", ids);
@@ -192,6 +195,7 @@ export default function HRPayrollFullReport() {
         const netSalary = line.net;
         return {
           id: String(employee.id), index: index + 1, name: employeeName(employee as Record<string, unknown>), empId: String(employee.emp_id ?? "-"),
+          nationalId: toLatinDigits(String((employee as Record<string, unknown>).national_id ?? "")).trim() || "-",
           paymentMethodKey: paymentMethodOf((employee as Record<string, unknown>).salary_payment_method), paymentMethod: t(paymentMethodOf((employee as Record<string, unknown>).salary_payment_method) || UNSPECIFIED_PAYMENT_METHOD),
           bankName: String(employee.bank_name ?? t("لا يوجد")), bankBranch: String(employee.bank_branch ?? t("لا يوجد")), accountName: employeeName(employee as Record<string, unknown>), accountNumber: String(employee.iban ?? employee.bank_account ?? t("لا يوجد")),
           jobTitle: employee.job_title ? localized(jobNames, String(employee.job_title)) : "-", workTime: employee.work_schedule || employee.work_time ? t(String(employee.work_schedule || employee.work_time)) : t("كامل"),
